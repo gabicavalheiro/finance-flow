@@ -12,9 +12,24 @@ export interface CreditCard {
   dueDay: number;
   customGradient?: string;
   /** false = cartão bloqueado/inativo — some das seleções de novo gasto, mas
-   *  permanece visível com o que ainda falta pagar até o fim das parcelas. */
+   *  permanece visível com o que ainda falta pagar até o fim das parcelas.
+   *  Mantido por compatibilidade; `status` (abaixo) é mais granular — ver
+   *  `resolveCardStatus` em `lib/cardStatus.ts`. */
   active: boolean;
+  /** Status granular do cartão (Prioridade 2 do roteiro de melhorias).
+   *  Cartões sem este campo (legado) são resolvidos a partir de `active`. */
+  status?: CardStatus;
 }
+
+export type CardStatus = 'principal' | 'ativo' | 'em_extincao' | 'bloqueado' | 'encerrado';
+
+export const CARD_STATUS_CONFIG: Record<CardStatus, { label: string }> = {
+  principal:   { label: 'Principal' },
+  ativo:       { label: 'Ativo' },
+  em_extincao: { label: 'Em extinção' },
+  bloqueado:   { label: 'Bloqueado' },
+  encerrado:   { label: 'Encerrado' },
+};
 
 export type ExpenseCategory =
   | 'food'
@@ -39,6 +54,10 @@ export interface Expense {
   date: string;
   installments: number;
   currentInstallment?: number;
+  /** Quem é responsável pelo gasto. Ausente = não informado. */
+  responsavel?: Responsavel;
+  /** Só relevante quando responsavel = 'ambos'. */
+  split?: SplitInfo;
 }
 
 export interface FixedExpense {
@@ -53,6 +72,10 @@ export interface FixedExpense {
   variable?: boolean;
   /** Ajustes por mês: 'YYYY-MM' → valor real daquele mês. */
   amountByMonth?: Record<string, number>;
+  /** Quem é responsável pelo gasto. Ausente = não informado. */
+  responsavel?: Responsavel;
+  /** Só relevante quando responsavel = 'ambos'. */
+  split?: SplitInfo;
 }
 
 export interface MonthlyInstallment {
@@ -121,10 +144,15 @@ export interface VariableTransaction {
   id: string;
   name: string;
   amount: number;
-  type: 'income' | 'expense';
+  /** 'transfer' = movimentação entre contas/pagamento de fatura — não entra
+   *  em receitas nem despesas do dashboard (evita contar o gasto 2x, já que
+   *  a compra em si já foi contada via parcela do cartão). */
+  type: 'income' | 'expense' | 'transfer';
   paymentMethod: PaymentMethod;
   category: ExpenseCategory | IncomeCategory;
   date: string;
+  responsavel?: Responsavel;
+  split?: SplitInfo;
 }
 
 export const PAYMENT_METHOD_CONFIG: Record<PaymentMethod, { label: string; icon: string }> = {
@@ -134,4 +162,22 @@ export const PAYMENT_METHOD_CONFIG: Record<PaymentMethod, { label: string; icon:
   debit:    { label: 'Débito',        icon: 'CreditCard'    },
   boleto:   { label: 'Boleto',        icon: 'FileText'      },
   other:    { label: 'Outro',         icon: 'MoreHorizontal' },
-};
+};
+
+// ─── Responsável / divisão de gastos (Prioridade 1, item 3) ──────────────────
+export type Responsavel = 'gabriela' | 'luan' | 'ambos' | 'a_confirmar';
+
+export const RESPONSAVEL_CONFIG: Record<Responsavel, { label: string }> = {
+  gabriela:    { label: 'Gabriela' },
+  luan:        { label: 'Luan' },
+  ambos:       { label: 'Nós dois' },
+  a_confirmar: { label: 'A confirmar' },
+};
+
+/** Só usado quando responsavel = 'ambos'. */
+export interface SplitInfo {
+  /** % da Gabriela no total (0–100); o resto é do Luan. Padrão 50. */
+  gabrielaPercent?: number;
+  /** Quanto da parte do Luan já foi reembolsado. */
+  reimbursedAmount?: number;
+}

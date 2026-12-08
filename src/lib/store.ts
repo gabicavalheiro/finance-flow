@@ -21,9 +21,10 @@ import { queryCache } from './queryCache';
 import { clearCustomCategoryCache } from './customCategories';
 import { addMonths, getInvoiceMonth } from './helpers';
 import {
-  CreditCard, Expense, FixedExpense, FixedIncome,
+  CreditCard, CardStatus, Expense, FixedExpense, FixedIncome,
   MonthlyInstallment, VariableTransaction,
 } from './types';
+import { activeFromStatus } from './cardStatus';
 
 // Limpa o cache em memória ao trocar de usuário (login/logout) — evita que
 // dados de um usuário fiquem visíveis para o próximo que logar no mesmo device.
@@ -97,6 +98,13 @@ export async function deleteCard(id: string): Promise<void> {
 }
 export async function setCardActive(id: string, active: boolean): Promise<void> {
   await updateItem('cards', id, { active });
+  queryCache.invalidate('cards');
+}
+
+/** Atualiza o status granular do cartão (Prioridade 2, item 4) e mantém
+ *  `active` em sincronia para telas antigas que ainda leem só esse campo. */
+export async function setCardStatus(id: string, status: CardStatus): Promise<void> {
+  await updateItem('cards', id, { status, active: activeFromStatus(status) });
   queryCache.invalidate('cards');
 }
 

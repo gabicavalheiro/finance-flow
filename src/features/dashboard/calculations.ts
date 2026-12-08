@@ -83,6 +83,10 @@ export function computeMonthSummary(inp: MonthSummaryInput) {
 
   const totalVarInc = varTxs.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const totalVarExp = varTxs.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+  // Transferências (ex.: pagamento de fatura, repasse entre contas) não são
+  // receita nem despesa — a compra em si já foi contada via parcela do cartão;
+  // contá-las de novo aqui duplicaria o gasto (ver roteiro de melhorias, P1).
+  const totalTransfers = varTxs.filter(t => t.type === 'transfer').reduce((s, t) => s + t.amount, 0);
   const totalIncome = incomes.reduce((s, i) => s + i.amount, 0) + totalVarInc;
   // Assinaturas sem cartão (cobradas direto, não via fatura)
   const totalSubsNoCard = subscriptions
@@ -113,11 +117,17 @@ export function computeMonthSummary(inp: MonthSummaryInput) {
   // Categorias respeitam o valor final informado em Faturas
   const pieData = buildPieData(alignInstallmentsToInvoices(allInstallments, invoices, month), fixedExpenses, varTxs);
 
+  // Nomes alinhados ao roteiro de melhorias: quanto já está garantido (comprometido)
+  // vs. quanto ainda está livre para gastar — mesmos valores de pendingExpense/balance,
+  // só expostos com o nome que o dashboard direto (P6, item 12) vai usar.
+  const committedAmount = pendingExpense;
+  const freeToSpend     = balance;
+
   return {
     allInstallments, cardMap, invoiceMap, installmentsByCard,
     totalCardSpent, totalCardCalculated, totalLimit,
-    totalVarInc, totalVarExp, totalIncome, totalSubsNoCard, totalExpense, balance,
-    paidExpense, receivedIncome, pendingExpense, toReceive,
+    totalVarInc, totalVarExp, totalTransfers, totalIncome, totalSubsNoCard, totalExpense, balance,
+    paidExpense, receivedIncome, pendingExpense, toReceive, committedAmount, freeToSpend,
     txCount, daysInMonth, daysElapsed, avgDaily, expenseRatio, pieData,
   };
 }

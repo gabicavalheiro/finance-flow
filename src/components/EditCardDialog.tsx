@@ -6,8 +6,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Search, Info } from 'lucide-react';
 import { toast } from 'sonner';
-import { CardBrand, CreditCard } from '@/lib/types';
+import { CardBrand, CardStatus, CreditCard, CARD_STATUS_CONFIG } from '@/lib/types';
 import { updateCard } from '@/lib/store';
+import { resolveCardStatus, activeFromStatus, CARD_STATUS_ORDER } from '@/lib/cardStatus';
 import { BankInfo, searchBanks } from '@/lib/banks';
 import CurrencyInput from '@/components/CurrencyInput';
 
@@ -28,6 +29,7 @@ export default function EditCardDialog({ card, open, onClose, onSaved }: Props) 
   const [selectedBank, setSelectedBank] = useState<BankInfo | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [saving, setSaving]         = useState(false);
+  const [status, setStatus]         = useState<CardStatus>(resolveCardStatus(card));
 
   const suggestions = useMemo(() => searchBanks(name).slice(0, 6), [name]);
 
@@ -49,6 +51,8 @@ export default function EditCardDialog({ card, open, onClose, onSaved }: Props) 
       lastDigits: lastDigits.slice(-4) || '••••',
       limit: parsedLimit, closingDay: closing, dueDay: due,
       customGradient: selectedBank?.gradient ?? card.customGradient,
+      status,
+      active: activeFromStatus(status),
     };
 
     setSaving(true);
@@ -119,6 +123,24 @@ export default function EditCardDialog({ card, open, onClose, onSaved }: Props) 
               <Label className="text-xs text-muted-foreground">Limite (R$)</Label>
               <CurrencyInput value={limit} onChange={setLimit} className="bg-secondary border-border mt-1.5" />
             </div>
+          </div>
+
+          {/* Status do cartão (Prioridade 2, item 4) */}
+          <div>
+            <Label className="text-xs text-muted-foreground">Status do cartão</Label>
+            <Select value={status} onValueChange={v => setStatus(v as CardStatus)}>
+              <SelectTrigger className="bg-secondary border-border mt-1.5"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {CARD_STATUS_ORDER.map(s => (
+                  <SelectItem key={s} value={s}>{CARD_STATUS_CONFIG[s].label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {status === 'em_extincao' && (
+              <p className="text-[11px] text-muted-foreground mt-1.5">
+                Continua mostrando parcelas e faturas, mas não aparece como opção para gasto novo.
+              </p>
+            )}
           </div>
 
           {/* Fechamento + Vencimento */}

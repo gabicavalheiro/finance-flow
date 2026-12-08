@@ -16,15 +16,17 @@ import { getCurrentMonth, addMonths, generateId, getPurchaseDateForInvoiceMonth 
 import {
   ExpenseCategory, IncomeCategory, PaymentMethod,
   PAYMENT_METHOD_CONFIG, VariableTransaction, Expense, CreditCard,
+  Responsavel, RESPONSAVEL_CONFIG,
 } from '@/lib/types';
 import { addVariableTransaction, addExpense, getCards } from '@/lib/store';
+import { isSelectableForNewExpense } from '@/lib/cardStatus';
 import CurrencyInput from '@/components/CurrencyInput';
 import DatePicker from '@/components/DatePicker';
 import CategorySelect from '@/components/CategorySelect';
 import NumberStepper from '@/components/ui/number-stepper';
 
 // ─── Tipos internos ───────────────────────────────────────────────────────────
-type TxType   = 'expense' | 'income';
+type TxType   = 'expense' | 'income' | 'transfer';
 // 'card' é um valor especial interno (não é PaymentMethod do tipo)
 type MethodVal = PaymentMethod | 'card';
 
@@ -77,8 +79,14 @@ export default function UnifiedTransactionDialog({
   const lastEdited = useRef<'total' | 'inst'>('total');
   const [saving, setSaving]       = useState(false);
 
-  const isCard   = type === 'expense' && method === 'card';
-  const isIncome = type === 'income';
+  // Responsável e divisão (Prioridade 1, item 3 do roteiro)
+  const [responsavel, setResponsavel]         = useState<Responsavel>('gabriela');
+  const [gabrielaPercent, setGabrielaPercent]  = useState(50);
+  const [reimbursedCents, setReimbursedCents] = useState(0);
+
+  const isCard     = type === 'expense' && method === 'card';
+  const isIncome   = type === 'income';
+  const isTransfer = type === 'transfer';
 
   // ── Reset ao abrir ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -94,6 +102,9 @@ export default function UnifiedTransactionDialog({
     setTotalInst(1);
     setCurrInst(1);
     setUseInstRef(false);
+    setResponsavel('gabriela');
+    setGabrielaPercent(50);
+    setReimbursedCents(0);
     lastEdited.current = 'total';
   }, [open, defaultType]);
 
@@ -101,15 +112,16 @@ export default function UnifiedTransactionDialog({
   const handleTypeChange = (t: TxType) => {
     setType(t);
     setCategory(t === 'income' ? 'salary' : 'other');
-    if (t === 'income' && method === 'card') setMethod('pix');
+    if (t === 'transfer') setMethod('transfer');
+    else if (t === 'income' && method === 'card') setMethod('pix');
   };
 
   // ── Carrega cartões quando entra em modo card ─────────────────────────────
   useEffect(() => {
     if (isCard && cards.length === 0) {
       getCards().then(all => {
-        // Cartões bloqueados não aparecem pra novos gastos
-        const c = all.filter(x => x.active !== false);
+        // Cartões bloqueados, em extinção ou encerrados não aparecem pra novos gastos
+        const c = all.filter(isSelectableForNewExpense);
         setCards(c);
         if (c.length > 0) setCardId(c[0].id);
       });
@@ -163,6 +175,10 @@ export default function UnifiedTransactionDialog({
           installments: totalInst,
           category:     category as ExpenseCategory,
           date:         finalDate,
+          responsavel,
+          split: responsavel === 'ambos'
+            ? { gabrielaPercent, reimbursedAmount: reimbursedCents / 100 }
+            : undefined,
         };
         await addExpense(expense);
         const instFmt = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
@@ -179,9 +195,13 @@ export default function UnifiedTransactionDialog({
           paymentMethod: method as PaymentMethod, // 'card' nunca chega aqui
           category:      category as ExpenseCategory | IncomeCategory,
           date,
+          responsavel,
+          split: responsavel === 'ambos'
+            ? { gabrielaPercent, reimbursedAmount: reimbursedCents / 100 }
+            : undefined,
         };
         await addVariableTransaction(tx);
-        toast.success(`${name} ${type === 'income' ? 'recebido' : 'registrado'}!`);
+        toast.success(`${name} ${type === 'income' ? 'recebido' : type === 'transfer' ? 'registrada' : 'registrado'}!`);
       }
 
       onAdded?.();
@@ -195,6 +215,8 @@ export default function UnifiedTransactionDialog({
 
   const accentGrad = isIncome
     ? 'linear-gradient(135deg, hsl(152 69% 30%), hsl(192 80% 30%))'
+    : isTransfer
+    ? 'linear-gradient(135deg, hsl(210 70% 35%), hsl(230 60% 40%))'
     : 'linear-gradient(135deg, hsl(0 72% 45%), hsl(20 90% 40%))';
 
   // Todos os métodos variáveis (PaymentMethod completo, sem filtrar nada)
@@ -208,28 +230,30 @@ export default function UnifiedTransactionDialog({
         <div className="px-6 pt-6 pb-4 border-b border-border">
           <DialogHeader>
             <DialogTitle className="text-base font-semibold">
-              {isIncome ? 'Registrar receita' : isCard ? 'Gasto no cartão' : 'Registrar gasto'}
+              {isIncome ? 'Registrar receita' : isTransfer ? 'Registrar transferência' : isCard ? 'Gasto no cartão' : 'Registrar gasto'}
             </DialogTitle>
           </DialogHeader>
 
           {/* Toggle tipo */}
-          <div className="grid grid-cols-2 gap-2 bg-secondary rounded-xl p-1 mt-3">
-            {(['expense', 'income'] as TxType[]).map(t => (
+          <div className="grid grid-cols-3 gap-2 bg-secondary rounded-xl p-1 mt-3">
+            {(['expense', 'income', 'transfer'] as TxType[]).map(t => (
               <button
                 key={t}
                 type="button"
                 onClick={() => handleTypeChange(t)}
                 className={cn(
-                  'flex items-center justify-center gap-1.5 py-2 rounded-lg text-sm font-medium transition-all',
+                  'flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-medium transition-all',
                   type === t ? 'text-white shadow-sm' : 'text-muted-foreground hover:text-foreground',
                 )}
                 style={type === t ? { background: t === 'expense'
                   ? 'linear-gradient(135deg, hsl(0 72% 45%), hsl(20 90% 40%))'
-                  : 'linear-gradient(135deg, hsl(152 69% 30%), hsl(192 80% 30%))',
+                  : t === 'income'
+                  ? 'linear-gradient(135deg, hsl(152 69% 30%), hsl(192 80% 30%))'
+                  : 'linear-gradient(135deg, hsl(210 70% 35%), hsl(230 60% 40%))',
                 } : {}}
               >
-                {t === 'expense' ? <ArrowDownCircle size={14} /> : <ArrowUpCircle size={14} />}
-                {t === 'expense' ? 'Despesa' : 'Receita'}
+                {t === 'expense' ? <ArrowDownCircle size={14} /> : t === 'income' ? <ArrowUpCircle size={14} /> : <ArrowLeftRight size={14} />}
+                {t === 'expense' ? 'Despesa' : t === 'income' ? 'Receita' : 'Transferência'}
               </button>
             ))}
           </div>
@@ -273,8 +297,45 @@ export default function UnifiedTransactionDialog({
             />
           </div>
 
+          {/* Responsável (Prioridade 1, item 3) */}
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Responsável</Label>
+            <Select value={responsavel} onValueChange={v => setResponsavel(v as Responsavel)}>
+              <SelectTrigger className="bg-secondary border-border">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.entries(RESPONSAVEL_CONFIG) as [Responsavel, { label: string }][]).map(([k, cfg]) => (
+                  <SelectItem key={k} value={k}>{cfg.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {responsavel === 'ambos' && (
+              <div className="rounded-xl bg-secondary/60 p-3 space-y-2.5 mt-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">% da Gabriela</span>
+                  <NumberStepper value={gabrielaPercent} min={0} max={100} onChange={setGabrielaPercent} />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">Já reembolsado (R$)</span>
+                  <CurrencyInput
+                    value={reimbursedCents ? String(reimbursedCents / 100) : ''}
+                    onChange={raw => setReimbursedCents(raw ? Math.round(parseFloat(raw) * 100) : 0)}
+                    className="bg-background border-border h-9 w-28 text-right"
+                  />
+                </div>
+                {amountCents > 0 && (
+                  <p className="text-[10px] text-muted-foreground">
+                    Gabriela: R$ {((amountCents * gabrielaPercent / 100) / 100).toFixed(2).replace('.', ',')}
+                    {' · '}Luan: R$ {((amountCents * (100 - gabrielaPercent) / 100) / 100).toFixed(2).replace('.', ',')}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* ── Método (só despesa) ─────────────────────────────────────── */}
-          {!isIncome && (
+          {type === 'expense' && (
             <div className="space-y-1.5">
               <Label className="text-xs text-muted-foreground">Método de pagamento</Label>
               <div className="grid grid-cols-3 gap-2">
