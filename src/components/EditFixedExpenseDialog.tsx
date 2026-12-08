@@ -9,6 +9,8 @@ import { toast } from 'sonner';
 import { FixedExpense, ExpenseCategory, PaymentMethod, PAYMENT_METHOD_CONFIG } from '@/lib/types';
 import { updateFixedExpense } from '@/lib/store';
 import { isFixedAdjusted, withFixedAmountForMonth } from '@/lib/fixedExpenses';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import CategorySelect from '@/components/CategorySelect';
 import CurrencyInput from '@/components/CurrencyInput';
 
@@ -34,6 +36,7 @@ export default function EditFixedExpenseDialog({ expense, open, onClose, onSaved
   const [paymentMethod, setPayment] = useState<PaymentMethod>(expense.paymentMethod ?? 'pix');
   const [variable, setVariable]     = useState(!!expense.variable);
   const [saving, setSaving]         = useState(false);
+  const resp = useResponsavel({ responsavel: expense.responsavel, split: expense.split });
 
   useEffect(() => {
     setName(expense.name);
@@ -42,6 +45,8 @@ export default function EditFixedExpenseDialog({ expense, open, onClose, onSaved
     setPayment(expense.paymentMethod ?? 'pix');
     setVariable(!!expense.variable);
     setMonthAmt(month && isFixedAdjusted(expense, month) ? String(expense.amountByMonth![month]) : '');
+    resp.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expense, month]);
 
   const handleSave = async () => {
@@ -55,6 +60,8 @@ export default function EditFixedExpenseDialog({ expense, open, onClose, onSaved
       category,
       paymentMethod,
       variable,
+      responsavel: resp.responsavel,
+      split: resp.buildSplit(),
     };
 
     if (month) {
@@ -139,6 +146,17 @@ export default function EditFixedExpenseDialog({ expense, open, onClose, onSaved
               </Select>
             </div>
           </div>
+
+          {/* Responsável */}
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={Math.round((parseFloat(amount) || 0) * 100)}
+          />
 
           {/* Variável */}
           <div className="flex items-center justify-between gap-3 rounded-xl bg-secondary/60 p-3">

@@ -16,10 +16,11 @@ import { getCurrentMonth, addMonths, generateId, getPurchaseDateForInvoiceMonth 
 import {
   ExpenseCategory, IncomeCategory, PaymentMethod,
   PAYMENT_METHOD_CONFIG, VariableTransaction, Expense, CreditCard,
-  Responsavel, RESPONSAVEL_CONFIG,
 } from '@/lib/types';
 import { addVariableTransaction, addExpense, getCards } from '@/lib/store';
 import { isSelectableForNewExpense } from '@/lib/cardStatus';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import CurrencyInput from '@/components/CurrencyInput';
 import DatePicker from '@/components/DatePicker';
 import CategorySelect from '@/components/CategorySelect';
@@ -80,9 +81,7 @@ export default function UnifiedTransactionDialog({
   const [saving, setSaving]       = useState(false);
 
   // Responsável e divisão (Prioridade 1, item 3 do roteiro)
-  const [responsavel, setResponsavel]         = useState<Responsavel>('gabriela');
-  const [gabrielaPercent, setGabrielaPercent]  = useState(50);
-  const [reimbursedCents, setReimbursedCents] = useState(0);
+  const resp = useResponsavel();
 
   const isCard     = type === 'expense' && method === 'card';
   const isIncome   = type === 'income';
@@ -102,10 +101,9 @@ export default function UnifiedTransactionDialog({
     setTotalInst(1);
     setCurrInst(1);
     setUseInstRef(false);
-    setResponsavel('gabriela');
-    setGabrielaPercent(50);
-    setReimbursedCents(0);
+    resp.reset();
     lastEdited.current = 'total';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, defaultType]);
 
   // ── Troca de tipo ─────────────────────────────────────────────────────────
@@ -175,10 +173,8 @@ export default function UnifiedTransactionDialog({
           installments: totalInst,
           category:     category as ExpenseCategory,
           date:         finalDate,
-          responsavel,
-          split: responsavel === 'ambos'
-            ? { gabrielaPercent, reimbursedAmount: reimbursedCents / 100 }
-            : undefined,
+          responsavel: resp.responsavel,
+          split: resp.buildSplit(),
         };
         await addExpense(expense);
         const instFmt = (cents: number) => (cents / 100).toFixed(2).replace('.', ',');
@@ -195,10 +191,8 @@ export default function UnifiedTransactionDialog({
           paymentMethod: method as PaymentMethod, // 'card' nunca chega aqui
           category:      category as ExpenseCategory | IncomeCategory,
           date,
-          responsavel,
-          split: responsavel === 'ambos'
-            ? { gabrielaPercent, reimbursedAmount: reimbursedCents / 100 }
-            : undefined,
+          responsavel: resp.responsavel,
+          split: resp.buildSplit(),
         };
         await addVariableTransaction(tx);
         toast.success(`${name} ${type === 'income' ? 'recebido' : type === 'transfer' ? 'registrada' : 'registrado'}!`);
@@ -298,41 +292,15 @@ export default function UnifiedTransactionDialog({
           </div>
 
           {/* Responsável (Prioridade 1, item 3) */}
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Responsável</Label>
-            <Select value={responsavel} onValueChange={v => setResponsavel(v as Responsavel)}>
-              <SelectTrigger className="bg-secondary border-border">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.entries(RESPONSAVEL_CONFIG) as [Responsavel, { label: string }][]).map(([k, cfg]) => (
-                  <SelectItem key={k} value={k}>{cfg.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {responsavel === 'ambos' && (
-              <div className="rounded-xl bg-secondary/60 p-3 space-y-2.5 mt-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">% da Gabriela</span>
-                  <NumberStepper value={gabrielaPercent} min={0} max={100} onChange={setGabrielaPercent} />
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">Já reembolsado (R$)</span>
-                  <CurrencyInput
-                    value={reimbursedCents ? String(reimbursedCents / 100) : ''}
-                    onChange={raw => setReimbursedCents(raw ? Math.round(parseFloat(raw) * 100) : 0)}
-                    className="bg-background border-border h-9 w-28 text-right"
-                  />
-                </div>
-                {amountCents > 0 && (
-                  <p className="text-[10px] text-muted-foreground">
-                    Gabriela: R$ {((amountCents * gabrielaPercent / 100) / 100).toFixed(2).replace('.', ',')}
-                    {' · '}Luan: R$ {((amountCents * (100 - gabrielaPercent) / 100) / 100).toFixed(2).replace('.', ',')}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={amountCents}
+          />
 
           {/* ── Método (só despesa) ─────────────────────────────────────── */}
           {type === 'expense' && (

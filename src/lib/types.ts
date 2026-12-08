@@ -104,6 +104,10 @@ export interface FixedIncome {
   category: IncomeCategory;
   receiveDay?: number;
   receivedMonths: string[];
+  /** Quem é responsável pelo ganho. Ausente = não informado. */
+  responsavel?: Responsavel;
+  /** Só relevante quando responsavel = 'ambos'. */
+  split?: SplitInfo;
 }
 
 export const INCOME_CATEGORY_CONFIG: Record<IncomeCategory, { label: string; icon: string; color: string }> = {

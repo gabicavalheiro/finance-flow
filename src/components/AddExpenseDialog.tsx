@@ -6,7 +6,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CreditCard as CreditCardIcon, ArrowLeftRight } from 'lucide-react';
 import { toast } from 'sonner';
-import { CreditCard, ExpenseCategory, Expense, Responsavel, RESPONSAVEL_CONFIG } from '@/lib/types';
+import { CreditCard, ExpenseCategory, Expense } from '@/lib/types';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import { addExpense } from '@/lib/store';
 import { generateId, getCurrentMonth, addMonths, getPurchaseDateForInvoiceMonth } from '@/lib/helpers';
 import { cn } from '@/lib/utils';
@@ -39,9 +41,7 @@ export default function AddExpenseDialog({ cards, onAdded, iconOnly = false }: P
   const [instCents, setInstCents]       = useState(0);
   const lastEdited                      = useRef<'total' | 'inst'>('total');
   const [saving, setSaving]             = useState(false);
-  const [responsavel, setResponsavel]         = useState<Responsavel>('gabriela');
-  const [gabrielaPercent, setGabrielaPercent]  = useState(50);
-  const [reimbursedCents, setReimbursedCents] = useState(0);
+  const resp = useResponsavel();
 
   const totalInst = parseInt(installments) || 1;
   const currInst  = Math.min(parseInt(currentInst) || 1, totalInst);
@@ -75,7 +75,7 @@ export default function AddExpenseDialog({ cards, onAdded, iconOnly = false }: P
     setDate(new Date().toISOString().split('T')[0]);
     setInstallments('1'); setCurrentInst('1');
     setUseInstRef(false); setTotalCents(0); setInstCents(0);
-    setResponsavel('gabriela'); setGabrielaPercent(50); setReimbursedCents(0);
+    resp.reset();
     lastEdited.current = 'total';
   };
 
@@ -101,10 +101,8 @@ export default function AddExpenseDialog({ cards, onAdded, iconOnly = false }: P
       totalAmount: totalCents / 100,
       category, date: finalDate,
       installments: totalInst,
-      responsavel,
-      split: responsavel === 'ambos'
-        ? { gabrielaPercent, reimbursedAmount: reimbursedCents / 100 }
-        : undefined,
+      responsavel: resp.responsavel,
+      split: resp.buildSplit(),
     };
     setSaving(true);
     try {
@@ -230,35 +228,15 @@ export default function AddExpenseDialog({ cards, onAdded, iconOnly = false }: P
           </div>
 
           {/* Responsável (Prioridade 1, item 3) */}
-          <div className="space-y-1.5">
-            <Label className="text-xs text-muted-foreground">Responsável</Label>
-            <Select value={responsavel} onValueChange={v => setResponsavel(v as Responsavel)}>
-              <SelectTrigger className="bg-secondary border-border rounded-xl h-11">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {(Object.entries(RESPONSAVEL_CONFIG) as [Responsavel, { label: string }][]).map(([k, cfg]) => (
-                  <SelectItem key={k} value={k}>{cfg.label}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {responsavel === 'ambos' && (
-              <div className="rounded-xl bg-secondary/60 p-3 space-y-2.5 mt-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">% da Gabriela</span>
-                  <NumberStepper value={gabrielaPercent} min={0} max={100} onChange={setGabrielaPercent} />
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">Já reembolsado (R$)</span>
-                  <CurrencyInput
-                    value={reimbursedCents ? String(reimbursedCents / 100) : ''}
-                    onChange={raw => setReimbursedCents(raw ? Math.round(parseFloat(raw) * 100) : 0)}
-                    className="bg-background border-border h-9 w-28 text-right"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={totalCents}
+          />
 
           {/* Parcelas */}
           <div className="space-y-1.5">

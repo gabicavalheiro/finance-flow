@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import { IncomeCategory, FixedIncome } from '@/lib/types';
 import { addIncome } from '@/lib/store';
 import { generateId } from '@/lib/helpers';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import CurrencyInput from '@/components/CurrencyInput';
 import CategorySelect from '@/components/CategorySelect';
 import DayPicker from '@/components/DayPicker';
@@ -21,9 +23,11 @@ export default function AddIncomeDialog({ onAdded }: Props) {
   const [category, setCategory] = useState<string>('salary');
   const [receiveDay, setDay]    = useState(105); // padrão: 5º dia útil
   const [saving, setSaving]     = useState(false);
+  const resp = useResponsavel();
 
   const reset = () => {
     setName(''); setAmount(''); setCategory('salary'); setDay(105);
+    resp.reset();
   };
 
   const handleSubmit = async () => {
@@ -35,6 +39,8 @@ export default function AddIncomeDialog({ onAdded }: Props) {
       id: generateId(), name, amount: parsed,
       category: category as IncomeCategory,
       receiveDay, receivedMonths: [],
+      responsavel: resp.responsavel,
+      split: resp.buildSplit(),
     };
 
     setSaving(true);
@@ -95,6 +101,17 @@ export default function AddIncomeDialog({ onAdded }: Props) {
             <Label className="text-xs text-muted-foreground">Quando recebe</Label>
             <DayPicker value={receiveDay} onChange={setDay} />
           </div>
+
+          {/* Responsável (Prioridade 1, item 3) */}
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={Math.round((parseFloat(amount) || 0) * 100)}
+          />
         </div>
 
         <div className="px-6 pb-5 flex gap-2">

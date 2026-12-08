@@ -16,7 +16,7 @@ export interface ExtractItem {
   id: string;
   name: string;
   amount: number;
-  type: 'income' | 'expense';
+  type: 'income' | 'expense' | 'transfer';
   source: ExtractSource;
   categoryLabel: string;
   categoryColor: string;
@@ -168,12 +168,18 @@ export function availableExtractCategories(items: ExtractItem[]): ExtractCategor
 export interface ExtractSummary {
   income: number;
   expense: number;
+  /** Transferências (ex.: pagamento de fatura) — fora do saldo income/expense. */
+  transfer: number;
   balance: number;
   count: number;
 }
 
 export function summarizeExtract(items: ExtractItem[]): ExtractSummary {
-  let income = 0, expense = 0;
-  for (const i of items) { if (i.type === 'income') income += i.amount; else expense += i.amount; }
-  return { income, expense, balance: income - expense, count: items.length };
+  let income = 0, expense = 0, transfer = 0;
+  for (const i of items) {
+    if (i.type === 'income') income += i.amount;
+    else if (i.type === 'transfer') transfer += i.amount;
+    else expense += i.amount;
+  }
+  return { income, expense, transfer, balance: income - expense, count: items.length };
 }

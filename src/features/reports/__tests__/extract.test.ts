@@ -151,10 +151,10 @@ describe('summarizeExtract', () => {
       month: '2026-10', installments: [], fixed: [fx({ amount: 1000 })],
       incomes: [inc({ amount: 5000 })], varTxs: [], subscriptions: [], cardMap,
     });
-    expect(summarizeExtract(items)).toEqual({ income: 5000, expense: 1000, balance: 4000, count: 2 });
+    expect(summarizeExtract(items)).toEqual({ income: 5000, expense: 1000, transfer: 0, balance: 4000, count: 2 });
   });
 
   it('lista vazia devolve tudo zero', () => {
-    expect(summarizeExtract([])).toEqual({ income: 0, expense: 0, balance: 0, count: 0 });
+    expect(summarizeExtract([])).toEqual({ income: 0, expense: 0, transfer: 0, balance: 0, count: 0 });
   });
 });

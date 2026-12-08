@@ -271,8 +271,11 @@ export default function ExtractTab({ month, setMonth, items }: Props) {
                   </div>
 
                   <div className="text-right shrink-0">
-                    <p className={cn('text-sm font-semibold tabular-nums', item.type === 'income' ? 'text-success' : 'text-destructive')}>
-                      {item.type === 'income' ? '+' : '-'}{formatCurrency(item.amount)}
+                    <p className={cn(
+                      'text-sm font-semibold tabular-nums',
+                      item.type === 'income' ? 'text-success' : item.type === 'transfer' ? 'text-muted-foreground' : 'text-destructive',
+                    )}>
+                      {item.type === 'income' ? '+' : item.type === 'transfer' ? '⇄ ' : '-'}{formatCurrency(item.amount)}
                     </p>
                     <p className="text-[10px] text-muted-foreground">{fmtDate(item.date)}</p>
                   </div>

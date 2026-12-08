@@ -10,6 +10,8 @@ import { toast } from 'sonner';
 import { ExpenseCategory, FixedExpense, PaymentMethod, PAYMENT_METHOD_CONFIG } from '@/lib/types';
 import { addFixedExpense } from '@/lib/store';
 import { generateId } from '@/lib/helpers';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import CategorySelect from '@/components/CategorySelect';
 import CurrencyInput from '@/components/CurrencyInput';
 
@@ -31,10 +33,12 @@ export default function AddFixedExpenseDialog({ onAdded }: Props) {
   const [payment, setPayment]   = useState<PaymentMethod>('pix');
   const [variable, setVariable] = useState(false);
   const [saving, setSaving]     = useState(false);
+  const resp = useResponsavel();
 
   const reset = () => {
     setName(''); setAmount(''); setCategory('other');
     setPayment('pix'); setVariable(false);
+    resp.reset();
   };
 
   const handleSubmit = async () => {
@@ -50,6 +54,8 @@ export default function AddFixedExpenseDialog({ onAdded }: Props) {
       paidMonths: [],
       paymentMethod: payment,
       ...(variable ? { variable: true } : {}),
+      responsavel: resp.responsavel,
+      split: resp.buildSplit(),
     };
 
     setSaving(true);
@@ -118,6 +124,16 @@ export default function AddFixedExpenseDialog({ onAdded }: Props) {
               </Select>
             </div>
           </div>
+
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={Math.round((parseFloat(amount.replace(',', '.')) || 0) * 100)}
+          />
 
           <div className="flex items-start justify-between gap-3 rounded-xl bg-secondary/60 p-3">
             <div className="min-w-0">

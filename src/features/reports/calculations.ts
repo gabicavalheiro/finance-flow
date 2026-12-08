@@ -166,8 +166,10 @@ export function buildDailyFlow({ month, incomes, cards, installments, fixed, var
   for (const tx of varTxs) {
     const day = parseInt(tx.date.split('-')[2], 10);
     if (day >= 1 && day <= days) {
-      if (tx.type === 'income')  map[day].entrada += tx.amount;
-      else                       map[day].saida   += tx.amount;
+      // 'transfer' (pagamento de fatura/repasse) não é entrada nem saída de
+      // gasto real — a compra em si já foi contada via parcela do cartão.
+      if (tx.type === 'income')       map[day].entrada += tx.amount;
+      else if (tx.type === 'expense') map[day].saida   += tx.amount;
     }
   }
 

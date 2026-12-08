@@ -10,6 +10,8 @@ import {
   PAYMENT_METHOD_CONFIG,
 } from '@/lib/types';
 import { updateVariableTransaction } from '@/lib/store';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import CategorySelect from '@/components/CategorySelect';
 import CurrencyInput from '@/components/CurrencyInput';
 import DatePicker from '@/components/DatePicker';
@@ -24,11 +26,12 @@ interface Props {
 export default function EditVariableDialog({ transaction, open, onClose, onSaved }: Props) {
   const [name, setName]         = useState(transaction.name);
   const [amount, setAmount]     = useState(String(transaction.amount));
-  const [type, setType]         = useState<'expense' | 'income'>(transaction.type);
+  const [type, setType]         = useState<'expense' | 'income' | 'transfer'>(transaction.type);
   const [method, setMethod]     = useState<PaymentMethod>(transaction.paymentMethod);
   const [category, setCategory] = useState<ExpenseCategory | IncomeCategory>(transaction.category);
   const [date, setDate]         = useState(transaction.date);
   const [saving, setSaving]     = useState(false);
+  const resp = useResponsavel({ responsavel: transaction.responsavel, split: transaction.split });
 
   useEffect(() => {
     setName(transaction.name);
@@ -37,11 +40,13 @@ export default function EditVariableDialog({ transaction, open, onClose, onSaved
     setMethod(transaction.paymentMethod);
     setCategory(transaction.category);
     setDate(transaction.date);
+    resp.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transaction]);
 
-  const handleTypeChange = (t: 'expense' | 'income') => {
+  const handleTypeChange = (t: 'expense' | 'income' | 'transfer') => {
     setType(t);
-    setCategory(t === 'expense' ? 'other' : 'salary');
+    setCategory(t === 'income' ? 'salary' : 'other');
   };
 
   const handleSubmit = async () => {
@@ -58,6 +63,8 @@ export default function EditVariableDialog({ transaction, open, onClose, onSaved
         paymentMethod: method,
         category,
         date,
+        responsavel: resp.responsavel,
+        split: resp.buildSplit(),
       });
       toast.success('Lançamento atualizado!');
       onSaved();
@@ -79,15 +86,15 @@ export default function EditVariableDialog({ transaction, open, onClose, onSaved
 
           {/* Tipo */}
           <div className="flex bg-secondary rounded-xl p-1">
-            {(['expense', 'income'] as const).map(t => (
+            {(['expense', 'income', 'transfer'] as const).map(t => (
               <button
                 key={t}
                 onClick={() => handleTypeChange(t)}
-                className={`flex-1 text-sm font-medium py-2 rounded-lg transition-all duration-200 ${
+                className={`flex-1 text-xs sm:text-sm font-medium py-2 rounded-lg transition-all duration-200 ${
                   type === t ? 'gradient-primary shadow-sm' : 'text-muted-foreground hover:text-foreground'
                 }`}
               >
-                {t === 'expense' ? 'Gasto' : 'Ganho'}
+                {t === 'expense' ? 'Gasto' : t === 'income' ? 'Ganho' : 'Transferência'}
               </button>
             ))}
           </div>
@@ -117,7 +124,7 @@ export default function EditVariableDialog({ transaction, open, onClose, onSaved
           <div className="space-y-1.5">
             <Label className="text-xs text-muted-foreground">Categoria</Label>
             <CategorySelect
-              type={type}
+              type={type === 'income' ? 'income' : 'expense'}
               value={category}
               onChange={v => setCategory(v as any)}
             />
@@ -143,6 +150,17 @@ export default function EditVariableDialog({ transaction, open, onClose, onSaved
             <Label className="text-xs text-muted-foreground">Data</Label>
             <DatePicker value={date} onChange={setDate} />
           </div>
+
+          {/* Responsável */}
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={Math.round((parseFloat(amount) || 0) * 100)}
+          />
 
           {/* Botões */}
           <div className="flex gap-2 pt-1">

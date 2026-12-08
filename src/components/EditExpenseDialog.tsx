@@ -7,6 +7,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from 'sonner';
 import { CreditCard, ExpenseCategory, Expense, CATEGORY_CONFIG } from '@/lib/types';
 import { updateExpense } from '@/lib/store';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import CategorySelect from '@/components/CategorySelect';
 import CurrencyInput from '@/components/CurrencyInput';
 import DatePicker from '@/components/DatePicker';
@@ -27,6 +29,7 @@ export default function EditExpenseDialog({ expense, cards, open, onClose, onSav
   const [date, setDate]                 = useState(expense.date);
   const [installments, setInstallments] = useState(String(expense.installments));
   const [saving, setSaving]             = useState(false);
+  const resp = useResponsavel({ responsavel: expense.responsavel, split: expense.split });
 
   const handleSave = async () => {
     if (!name || !amount || !cardId) { toast.error('Preencha todos os campos'); return; }
@@ -37,6 +40,8 @@ export default function EditExpenseDialog({ expense, cards, open, onClose, onSav
       ...expense, name, totalAmount: parsed,
       category, cardId, date,
       installments: parseInt(installments) || 1,
+      responsavel: resp.responsavel,
+      split: resp.buildSplit(),
     };
 
     setSaving(true);
@@ -85,6 +90,15 @@ export default function EditExpenseDialog({ expense, cards, open, onClose, onSav
               />
             </div>
           </div>
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={Math.round((parseFloat(amount) || 0) * 100)}
+          />
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Data da compra</Label>

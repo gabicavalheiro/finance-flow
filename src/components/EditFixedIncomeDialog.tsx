@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { FixedIncome, IncomeCategory } from '@/lib/types';
 import { updateIncome } from '@/lib/store';
+import { useResponsavel } from '@/hooks/useResponsavel';
+import ResponsavelField from '@/components/ResponsavelField';
 import CurrencyInput from '@/components/CurrencyInput';
 import CategorySelect from '@/components/CategorySelect';
 import DayPicker from '@/components/DayPicker';
@@ -23,12 +25,15 @@ export default function EditFixedIncomeDialog({ income, open, onClose, onSaved }
   const [category, setCategory] = useState<string>(income.category);
   const [receiveDay, setDay]    = useState<number>(income.receiveDay ?? 105);
   const [saving, setSaving]     = useState(false);
+  const resp = useResponsavel({ responsavel: income.responsavel, split: income.split });
 
   useEffect(() => {
     setName(income.name);
     setAmount(String(income.amount));
     setCategory(income.category);
     setDay(income.receiveDay ?? 105);
+    resp.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [income]);
 
   const handleSave = async () => {
@@ -43,6 +48,8 @@ export default function EditFixedIncomeDialog({ income, open, onClose, onSaved }
         amount: parsed,
         category: category as IncomeCategory,
         receiveDay,
+        responsavel: resp.responsavel,
+        split: resp.buildSplit(),
       });
       toast.success('Ganho fixo atualizado!');
       onSaved();
@@ -91,6 +98,17 @@ export default function EditFixedIncomeDialog({ income, open, onClose, onSaved }
             <Label className="text-xs text-muted-foreground">Quando recebe</Label>
             <DayPicker value={receiveDay} onChange={setDay} />
           </div>
+
+          {/* Responsável */}
+          <ResponsavelField
+            responsavel={resp.responsavel}
+            onResponsavelChange={resp.setResponsavel}
+            gabrielaPercent={resp.gabrielaPercent}
+            onGabrielaPercentChange={resp.setGabrielaPercent}
+            reimbursedCents={resp.reimbursedCents}
+            onReimbursedCentsChange={resp.setReimbursedCents}
+            amountCents={Math.round((parseFloat(amount) || 0) * 100)}
+          />
         </div>
 
         <div className="px-6 pb-5 flex gap-2">

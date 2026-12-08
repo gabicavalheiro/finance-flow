@@ -34,7 +34,7 @@ interface BulkItem {
   key: string;
   id: string;
   source: 'card' | 'variable';
-  type: 'expense' | 'income';
+  type: 'expense' | 'income' | 'transfer';
   name: string;
   amount: number;
   category: string;
@@ -116,7 +116,7 @@ export default function BulkEditCategoryDialog({
       name:        tx.name,
       amount:      tx.amount,
       category:    tx.category,
-      subtitle:    tx.type === 'expense' ? 'Variável · Gasto' : 'Variável · Ganho',
+      subtitle:    tx.type === 'expense' ? 'Variável · Gasto' : tx.type === 'income' ? 'Variável · Ganho' : 'Variável · Transferência',
       originalVar: tx,
     })),
   [varTxs]);
