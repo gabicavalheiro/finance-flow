@@ -173,7 +173,7 @@ export default function Dashboard() {
   // ── Seções da tela inicial (a ordem e o que aparece vêm de Configurações) ──
   const sectionNodes: Record<HomeSectionId, ReactNode> = {
     summary: (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 min-[1900px]:grid-cols-4 gap-3">
         {/* Livre no mês */}
         <SummaryCard
           label="Livre no mês"
@@ -435,7 +435,7 @@ export default function Dashboard() {
             onMouseLeave={e => (e.currentTarget.style.background = 'hsl(var(--secondary))')}>
             {hidden ? <EyeOff size={15} /> : <Eye size={15} />}
           </button>
-          {prefs.showSidebar && <div className="xl:hidden">
+          {prefs.showSidebar && <div className="min-[1900px]:hidden">
             <Sheet>
               <SheetTrigger asChild>
                 <button type="button" aria-label="Abrir resumo e alertas" className="p-2 rounded-xl transition-colors"
@@ -491,7 +491,7 @@ export default function Dashboard() {
 
         {/* ── SIDEBAR (minimizável) ── */}
         {dashTab === 'geral' && prefs.showSidebar && (
-          <aside className={cn('hidden xl:block shrink-0 transition-all duration-200', sidebarCollapsed ? 'w-10' : 'w-72')}>
+          <aside className={cn('hidden min-[1900px]:block shrink-0 transition-all duration-200', sidebarCollapsed ? 'w-10' : 'w-72')}>
             <div className="sticky top-6">
               {sidebarCollapsed ? (
                 <button

@@ -48,7 +48,7 @@ export function SummaryCard({
       transition={{ delay, duration: 0.3 }}
       onClick={onClick}
       className={cn(
-        'rounded-2xl border p-4 md:p-5 transition-colors',
+        'min-w-0 rounded-2xl border p-4 md:p-5 transition-colors',
         t.surface,
         onClick && 'cursor-pointer hover-ring',
       )}
@@ -61,8 +61,8 @@ export function SummaryCard({
       </div>
 
       <p className={cn(
-        'font-display font-semibold tabular-nums leading-none',
-        hidden ? cn(t.sub, 'tracking-[0.4em] text-base') : 'text-3xl',
+        'font-display font-semibold tabular-nums leading-none whitespace-nowrap',
+        hidden ? cn(t.sub, 'tracking-[0.4em] text-base') : 'text-[clamp(1.35rem,2vw,1.875rem)]',
         !hidden && value < 0 ? NEGATIVE[tone] : !hidden && t.value,
       )}>
         {hidden ? '• • • • •' : formatCurrency(value)}
