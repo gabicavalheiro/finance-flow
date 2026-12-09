@@ -116,18 +116,17 @@ export default function Dashboard() {
   const loadAll = useCallback(async () => { await Promise.all([refresh(), loadVarTxs()]); }, [refresh, loadVarTxs]);
 
   // ── Cálculos (função pura em features/dashboard/calculations.ts) ──────────
-  const {
-    allInstallments, cardMap, invoiceMap, installmentsByCard,
-    totalCardSpent, totalCardCalculated, totalLimit,
-    totalVarInc, totalVarExp, totalIncome, totalSubsNoCard, totalExpense, balance,
-    paidExpense, receivedIncome, pendingExpense, toReceive, committedAmount, freeToSpend,
-    txCount, daysInMonth, daysElapsed, avgDaily, expenseRatio, pieData,
-  } = useMemo(() => computeMonthSummary({
+  const summary = useMemo(() => computeMonthSummary({
     month, cards, expenses, fixedExpenses, incomes, subscriptions, varTxs, invoices,
     currentMonth: getCurrentMonth(),
   // customCategories não é usado direto aqui, mas resolveCategoryInfo() lê o cache dele por baixo dos panos.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [month, cards, expenses, fixedExpenses, incomes, subscriptions, varTxs, invoices, customCategories]);
+  const {
+    allInstallments, installmentsByCard,
+    totalIncome, totalExpense, balance,
+    toReceive, committedAmount, freeToSpend, expenseRatio, pieData,
+  } = summary;
   const getExpenseById = (id: string) => expenses.find(e => e.id === id);
 
   // Próximo vencimento em aberto no mês — faturas e fixos já carregados.
@@ -236,7 +235,7 @@ export default function Dashboard() {
         <BillsChecklist
           month={month} cards={cards} incomes={incomes}
           fixedExpenses={fixedExpenses} expenses={expenses}
-          invoices={invoices} onUpdated={loadAll}
+          invoices={invoices} summary={summary} onUpdated={loadAll}
         />
       </motion.div>
     ) : null,
@@ -449,7 +448,7 @@ export default function Dashboard() {
                 <div className="p-6 pt-12">
                   <DashboardSidebar cards={cards} incomes={incomes} expenses={expenses}
                     fixedExpenses={fixedExpenses} subscriptions={subscriptions}
-                    varTxs={varTxs} invoices={invoices} month={month} />
+                    varTxs={varTxs} invoices={invoices} month={month} summary={summary} />
                 </div>
               </SheetContent>
             </Sheet>
@@ -521,7 +520,7 @@ export default function Dashboard() {
                   </div>
                   <DashboardSidebar cards={cards} incomes={incomes} expenses={expenses}
                     fixedExpenses={fixedExpenses} subscriptions={subscriptions}
-                    varTxs={varTxs} invoices={invoices} month={month} />
+                    varTxs={varTxs} invoices={invoices} month={month} summary={summary} />
                 </div>
               )}
             </div>
@@ -532,7 +531,7 @@ export default function Dashboard() {
       {/* ── MODAIS ── */}
       <BalanceBreakdownSheet open={breakdownOpen} onClose={() => setBreakdownOpen(false)}
         month={month} cards={cards} expenses={expenses} fixedExpenses={fixedExpenses}
-        incomes={incomes} varTxs={varTxs} invoices={invoices} />
+        incomes={incomes} varTxs={varTxs} invoices={invoices} summary={summary} />
 
       <BulkEditCategoryDialog open={bulkEditOpen} onClose={() => setBulkEditOpen(false)}
         month={month} installments={allInstallments} expenses={expenses}
@@ -584,4 +583,4 @@ export default function Dashboard() {
 
     </div>
   );
-}
+}

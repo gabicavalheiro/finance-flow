@@ -3,7 +3,8 @@ import {
   computeCategoryTotals,
   CardInvoice,
 } from '@/lib/store';
-import { subscriptionsAsInstallments, monthlyAmount, Subscription, chargesInMonth } from '@/lib/subscriptions';
+import { monthlyAmount, Subscription, chargesInMonth } from '@/lib/subscriptions';
+import { addMonths, getInvoiceMonth } from '@/lib/helpers';
 import type {
   CreditCard, Expense, FixedExpense, FixedIncome, VariableTransaction,
 } from '@/lib/types';
@@ -69,8 +70,33 @@ export function buildPieData(
 export function computeMonthSummary(inp: MonthSummaryInput) {
   const { month, cards, expenses, fixedExpenses, incomes, subscriptions, varTxs, invoices } = inp;
 
-  // Assinaturas com cardId → aparecem como lançamentos de cartão
-  const subInstallments = subscriptionsAsInstallments(subscriptions, month);
+  // Assinaturas com cardId entram na fatura em que a cobrança cai, pelo
+  // fechamento/vencimento do cartão — não necessariamente no mês da cobrança.
+  // A cobrança pode ter ocorrido até 2 meses antes do vencimento (compra após
+  // o fechamento em cartão cujo vencimento vira o mês).
+  const subInstallments = subscriptions.flatMap(sub => {
+    if (!sub.cardId) return [];
+    const card = cards.find(c => c.id === sub.cardId);
+    if (!card) return [];
+    return [-2, -1, 0].flatMap(delta => {
+      const chargeMonth = addMonths(month, delta);
+      if (!chargesInMonth(sub, chargeMonth)) return [];
+      const [cy, cm] = chargeMonth.split('-').map(Number);
+      const day = Math.min(sub.billingDay || 1, new Date(cy, cm, 0).getDate());
+      const chargeDate = `${chargeMonth}-${String(day).padStart(2, '0')}`;
+      if (getInvoiceMonth(chargeDate, card) !== month) return [];
+      return [{
+        expenseId: sub.id,
+        expenseName: `${sub.name} (assinatura)`,
+        cardId: sub.cardId,
+        amount: monthlyAmount(sub),
+        installmentNumber: 1,
+        totalInstallments: 1,
+        category: (sub.category ?? 'subscription') as import('@/lib/types').ExpenseCategory,
+        month,
+      }];
+    });
+  });
   const allInstallments = [...computeInstallmentsForMonth(expenses, cards, month), ...subInstallments];
 
   const cardMap    = new Map(cards.map(c => [c.id, c]));
@@ -95,23 +121,48 @@ export function computeMonthSummary(inp: MonthSummaryInput) {
     .filter(s => chargesInMonth(s, month) && !s.cardId)
     .reduce((s, sub) => s + monthlyAmount(sub), 0);
 
-  const totalExpense = totalCardSpent + fixedExpenses.reduce((s, f) => s + f.amount, 0) + totalVarExp + totalSubsNoCard;
+  const totalFixed = fixedExpenses.reduce((s, f) => s + f.amount, 0);
+  // Competência: tudo que pertence ao mês (fatura pelo vencimento, fixos,
+  // variáveis e assinaturas sem cartão), pago ou não.
+  const totalExpense = totalCardSpent + totalFixed + totalVarExp + totalSubsNoCard;
   const balance = totalIncome - totalExpense;
 
-  // Pendente = gastos ainda não pagos; A receber = receitas que ainda não entraram
-  const paidFixed = fixedExpenses.filter(f => f.paidMonths?.includes(month)).reduce((s, f) => s + f.amount, 0);
-  const paidCards = invoices.reduce((s, inv) => s + invoicePaidAmount(inv), 0);
-  const paidExpense = paidFixed + paidCards;
-  const receivedIncome = incomes.filter(i => i.receivedMonths?.includes(month)).reduce((s, i) => s + i.amount, 0);
+  // Caixa: comprometido é só o que ainda falta pagar do mês, calculado por
+  // item — nunca totalExpense menos um pago global (pagamento a maior numa
+  // fatura mascarava pendência de outra).
+  const today = inp.today ?? new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  // Variável não tem flag de pago: data passada/hoje = já saiu/entrou;
+  // data futura = previsão ainda comprometida/a receber.
+  const isFutureTx = (date: string) => month > inp.currentMonth || (month === inp.currentMonth && date > todayIso);
 
-  const pendingExpense = Math.max(0, totalExpense - paidExpense);
-  const toReceive      = Math.max(0, totalIncome - receivedIncome);
+  const cardCashByCard = new Map(cards.map(card => {
+    const finalAmount = installmentsByCard.get(card.id) ?? 0;
+    const paid = Math.min(finalAmount, invoicePaidAmount(invoiceMap.get(card.id)));
+    return [card.id, Math.max(0, finalAmount - paid)] as [string, number];
+  }));
+  const pendingCards = [...cardCashByCard.values()].reduce((s, v) => s + v, 0);
+  const paidCards = totalCardSpent - pendingCards;
+  const paidFixed = fixedExpenses.filter(f => f.paidMonths?.includes(month)).reduce((s, f) => s + f.amount, 0);
+  const pendingFixed = totalFixed - paidFixed;
+  const pendingVarExp = varTxs.filter(t => t.type === 'expense' && isFutureTx(t.date)).reduce((s, t) => s + t.amount, 0);
+  const paidVarExp = totalVarExp - pendingVarExp;
+  const pendingSubsNoCard = subscriptions
+    .filter(sub => chargesInMonth(sub, month) && !sub.cardId && !sub.paidMonths?.includes(month))
+    .reduce((s, sub) => s + monthlyAmount(sub), 0);
+  const paidSubsNoCard = totalSubsNoCard - pendingSubsNoCard;
+
+  const paidExpense = paidFixed + paidCards + paidVarExp + paidSubsNoCard;
+  const pendingExpense = pendingCards + pendingFixed + pendingVarExp + pendingSubsNoCard;
+  const receivedFixedIncome = incomes.filter(i => i.receivedMonths?.includes(month)).reduce((s, i) => s + i.amount, 0);
+  const receivedVarIncome = varTxs.filter(t => t.type === 'income' && !isFutureTx(t.date)).reduce((s, t) => s + t.amount, 0);
+  const receivedIncome = receivedFixedIncome + receivedVarIncome;
+  const toReceive = Math.max(0, totalIncome - receivedIncome);
 
   const txCount = allInstallments.length + varTxs.length;
 
   const [yy, mm] = month.split('-').map(Number);
   const daysInMonth = new Date(yy, mm, 0).getDate();
-  const today = inp.today ?? new Date();
   const daysElapsed = month === inp.currentMonth ? Math.max(1, today.getDate()) : daysInMonth;
   const avgDaily = totalExpense > 0 ? totalExpense / daysElapsed : 0;
   const expenseRatio = totalIncome > 0 ? Math.min(100, (totalExpense / totalIncome) * 100) : 0;
@@ -124,12 +175,15 @@ export function computeMonthSummary(inp: MonthSummaryInput) {
   // só expostos com o nome que o dashboard direto (P6, item 12) vai usar.
   const committedAmount = pendingExpense;
   const freeToSpend     = balance;
+  const accrualExpense  = totalExpense;
+  const cashCommitted   = pendingExpense;
 
   return {
     allInstallments, cardMap, invoiceMap, installmentsByCard,
     totalCardSpent, totalCardCalculated, totalLimit,
     totalVarInc, totalVarExp, totalTransfers, totalIncome, totalSubsNoCard, totalExpense, balance,
     paidExpense, receivedIncome, pendingExpense, toReceive, committedAmount, freeToSpend,
+    accrualExpense, cashCommitted, cardCashByCard, totalFixed,
     txCount, daysInMonth, daysElapsed, avgDaily, expenseRatio, pieData,
   };
 }

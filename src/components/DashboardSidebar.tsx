@@ -3,7 +3,7 @@ import { useMemo, useState, useEffect, useCallback } from 'react';
 import { Settings2, TrendingUp, TrendingDown, ChevronRight, Calendar } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CreditCard as CardType, FixedIncome, Expense, FixedExpense, VariableTransaction } from '@/lib/types';
-import { computeInstallmentsForMonth, CardInvoice } from '@/lib/store';
+import { CardInvoice } from '@/lib/store';
 import { getBudgets, Budget } from '@/lib/budgets';
 import { chargesInMonth } from '@/lib/subscriptionStatus';
 import { getEnvelopes, type Envelope } from '@/lib/envelopes';
@@ -13,7 +13,8 @@ import { resolveCategoryInfo } from '@/lib/customCategories';
 import { useCustomCategories } from '@/contexts/CustomCategoryContext';
 import { alignInstallmentsToInvoices } from '@/lib/invoiceAdjust';
 import BudgetSettingsDialog from '@/components/BudgetSettingsDialog';
-import { Subscription, monthlyAmount, subscriptionsAsInstallments } from '@/lib/subscriptions';
+import { Subscription, monthlyAmount } from '@/lib/subscriptions';
+import type { computeMonthSummary } from '@/features/dashboard/calculations';
 
 interface Props {
   cards:          CardType[];
@@ -24,6 +25,7 @@ interface Props {
   varTxs?:        VariableTransaction[];
   invoices?:      CardInvoice[];
   month:          string;
+  summary:        ReturnType<typeof computeMonthSummary>;
 }
 
 function fmt(v: number) {
@@ -40,7 +42,7 @@ function dayDateLabel(day: number, todayDay: number): string {
 
 export default function DashboardSidebar({
   cards, incomes, expenses, fixedExpenses,
-  subscriptions = [], varTxs = [], invoices = [], month,
+  subscriptions = [], varTxs = [], invoices = [], month, summary,
 }: Props) {
   const today = new Date().getDate();
   const [budgets, setBudgets]       = useState<Budget[]>([]);
@@ -53,27 +55,13 @@ export default function DashboardSidebar({
   const loadEnvelopes = useCallback(async () => { setEnvelopes(await getEnvelopes()); }, []);
   useEffect(() => { loadEnvelopes(); }, [loadEnvelopes]);
 
-  const installments    = useMemo(() => computeInstallmentsForMonth(expenses, cards, month), [expenses, cards, month]);
-  const subInstallments = useMemo(() => subscriptionsAsInstallments(subscriptions, month), [subscriptions, month]);
-  const allInst         = useMemo(() => [...installments, ...subInstallments], [installments, subInstallments]);
-  const invoiceMap      = useMemo(() => new Map(invoices.map(i => [i.cardId, i])), [invoices]);
+  const allInst         = summary.allInstallments;
   // Lançamentos já ajustados ao valor final informado em Faturas
   const allInstAdj      = useMemo(() => alignInstallmentsToInvoices(allInst, invoices, month), [allInst, invoices, month]);
 
-  const totalCard = useMemo(() =>
-    cards.reduce((sum, card) => {
-      const c = invoiceMap.get(card.id);
-      if (c && c.actualAmount > 0) return sum + c.actualAmount;
-      return sum + allInst.filter(i => i.cardId === card.id).reduce((s, i) => s + i.amount, 0);
-    }, 0), [cards, invoiceMap, allInst]);
-
-  const totalFix   = fixedExpenses.reduce((s, f) => s + f.amount, 0);
-  const totalSubsN = useMemo(() => subscriptions.filter(s => chargesInMonth(s, month) && !s.cardId).reduce((s, sub) => s + monthlyAmount(sub), 0), [subscriptions, month]);
-  const totalVarE  = varTxs.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-  const totalVarI  = varTxs.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-  const totalExp   = totalCard + totalFix + totalSubsN + totalVarE;
-  const totalInc   = incomes.reduce((s, i) => s + i.amount, 0) + totalVarI;
-  const balance    = totalInc - totalExp;
+  const totalExp   = summary.totalExpense;
+  const totalInc   = summary.totalIncome;
+  const balance    = summary.freeToSpend;
   const totalSubs  = useMemo(() => subscriptions.filter(s => chargesInMonth(s, month)).reduce((s, sub) => s + monthlyAmount(sub), 0), [subscriptions, month]);
   const ratio      = totalInc > 0 ? Math.min(100, Math.round((totalExp / totalInc) * 100)) : 0;
 

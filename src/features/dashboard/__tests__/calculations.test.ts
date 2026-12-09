@@ -172,3 +172,89 @@ describe('nextDueDate', () => {
     expect(due?.date).toBe('2027-02-28');
   });
 });
+
+describe('Fase 7 — caixa pelo vencimento da fatura', () => {
+  const sub = (o: Partial<Subscription> = {}): Subscription => ({
+    id: 's1', name: 'Streaming', amount: 100, billingCycle: 'monthly', billingDay: 5,
+    category: 'streaming', icon: '🎬', active: true, paidMonths: [], ...o,
+  } as Subscription);
+
+  it('fatura confirmada de 1000 substitui parcelas calculadas de 1400 no comprometido', () => {
+    const big: Expense = { ...exp, totalAmount: 4200 }; // 3x 1400
+    const s = computeMonthSummary({
+      ...base, expenses: [big],
+      invoices: [{ cardId: 'c1', month: '2026-10', actualAmount: 1000, paidAmount: 0 }],
+    });
+    expect(s.totalCardCalculated).toBe(1400);
+    expect(s.totalCardSpent).toBe(1000);
+    expect(s.committedAmount).toBe(1000);
+  });
+
+  it('fatura paga sai do comprometido e do próximo vencimento', () => {
+    const invoices = [{ cardId: 'c1', month: '2026-10', actualAmount: 500, paidAmount: 500 }];
+    const s = computeMonthSummary({ ...base, invoices });
+    expect(s.committedAmount).toBe(0);
+    expect(nextDueDate({ month: '2026-10', cards: [card], invoices, fixedExpenses: [], installmentsByCard: s.installmentsByCard })).toBeNull();
+  });
+
+  it('assinatura de 100 no cartão conta uma vez, dentro da fatura', () => {
+    const s = computeMonthSummary({ ...base, expenses: [], subscriptions: [sub({ cardId: 'c1' })] });
+    expect(s.totalSubsNoCard).toBe(0);
+    expect(s.totalExpense).toBe(100);
+    expect(s.committedAmount).toBe(100);
+  });
+
+  it('assinatura de 100 sem cartão conta uma vez', () => {
+    const s = computeMonthSummary({ ...base, expenses: [], subscriptions: [sub()] });
+    expect(s.totalSubsNoCard).toBe(100);
+    expect(s.totalExpense).toBe(100);
+    expect(s.committedAmount).toBe(100);
+  });
+
+  it('assinatura cobrada após o fechamento cai na fatura do mês seguinte', () => {
+    // cartão fecha dia 10, vence dia 17: cobrança dia 15/10 → fatura de novembro
+    const oct = computeMonthSummary({ ...base, expenses: [], subscriptions: [sub({ cardId: 'c1', billingDay: 15 })] });
+    // outubro recebe a cobrança de 15/09 — exatamente uma, sem duplicar
+    expect(oct.totalExpense).toBe(100);
+    expect(oct.allInstallments).toHaveLength(1);
+    const nov = computeMonthSummary({
+      ...base, month: '2026-11', currentMonth: '2026-11', expenses: [],
+      subscriptions: [sub({ cardId: 'c1', billingDay: 15 })],
+    });
+    // novembro recebe a cobrança de 15/10 (e não a de 15/11, que vence em dezembro)
+    expect(nov.totalExpense).toBe(100);
+    expect(nov.allInstallments).toHaveLength(1);
+  });
+
+  it('transferência de previsão de fatura não entra em gastos nem no comprometido', () => {
+    const s = computeMonthSummary({
+      ...base, expenses: [],
+      varTxs: [vtx({ type: 'transfer', amount: 1096.24, name: '[Previsão] PicPay' })],
+    });
+    expect(s.totalExpense).toBe(0);
+    expect(s.committedAmount).toBe(0);
+    expect(s.totalTransfers).toBe(1096.24);
+  });
+
+  it('parcela cuja fatura vence no mês seguinte não entra no comprometido atual', () => {
+    // compra 15/10, fechamento dia 10 → primeira fatura vence em novembro
+    const later: Expense = { ...exp, date: '2026-10-15', totalAmount: 300, installments: 3 };
+    const s = computeMonthSummary({ ...base, expenses: [later] });
+    expect(s.totalExpense).toBe(0);
+    expect(s.committedAmount).toBe(0);
+  });
+
+  it('cards, checklist e composição usam o mesmo total do summary', () => {
+    const s = computeMonthSummary({
+      ...base,
+      fixedExpenses: [fixed({ paidMonths: ['2026-10'] })],
+      incomes: [income()],
+      subscriptions: [sub()],
+      varTxs: [vtx({ date: '2026-10-20' })], // futura em relação a hoje (10/10)
+    });
+    expect(s.paidExpense + s.committedAmount).toBe(s.totalExpense);
+    expect(s.freeToSpend).toBe(s.totalIncome - s.totalExpense);
+    expect(s.cashCommitted).toBe(s.committedAmount);
+    expect(s.accrualExpense).toBe(s.totalExpense);
+  });
+});

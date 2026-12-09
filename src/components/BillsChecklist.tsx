@@ -10,10 +10,9 @@ import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/lib/helpers';
 import { invoicePaymentStatus, invoicePaidAmount } from '@/lib/invoiceStatus';
 import {
-  updateFixedExpense, updateIncome,
-  computeInstallmentsForMonth, CardInvoice,
-  upsertInvoice,
+  updateFixedExpense, updateIncome, CardInvoice, upsertInvoice,
 } from '@/lib/store';
+import type { computeMonthSummary } from '@/features/dashboard/calculations';
 import { CreditCard as CardType, FixedExpense, FixedIncome, Expense } from '@/lib/types';
 import { toast } from 'sonner';
 
@@ -24,6 +23,7 @@ interface Props {
   cards: CardType[];
   expenses: Expense[];
   invoices: CardInvoice[];
+  summary: ReturnType<typeof computeMonthSummary>;
   onUpdated: () => void | Promise<void>;
 }
 
@@ -88,7 +88,7 @@ function CardAmountInput({
 }
 
 export default function BillsChecklist({
-  month, fixedExpenses, incomes, cards, expenses, invoices, onUpdated,
+  month, fixedExpenses, incomes, cards, invoices, summary, onUpdated,
 }: Props) {
   const [collapsed, setCollapsed]       = useState(false);
   const [loadingId, setLoadingId]       = useState<string | null>(null);
@@ -119,16 +119,11 @@ export default function BillsChecklist({
     return map;
   }, [invoices]);
 
-  const installments = useMemo(
-    () => computeInstallmentsForMonth(expenses, cards, month),
-    [expenses, cards, month],
-  );
-
   const cardItems = useMemo(() =>
     cards.flatMap(card => {
-      const calculated = installments.filter(i => i.cardId === card.id).reduce((s, i) => s + i.amount, 0);
-      if (calculated === 0) return [];
-      const finalAmount = cardFinals[card.id] > 0 ? cardFinals[card.id] : calculated;
+      const finalAmount = summary.installmentsByCard.get(card.id) ?? 0;
+      if (finalAmount <= 0) return [];
+      const calculated = summary.allInstallments.filter(i => i.cardId === card.id).reduce((sum, i) => sum + i.amount, 0);
       const paid   = cardPaid[card.id] ?? 0;
       const status = invoicePaymentStatus(paid, finalAmount);
       return [{
@@ -136,7 +131,7 @@ export default function BillsChecklist({
         isPaid: paid > 0, isPartial: status === 'partial', status, dueDay: card.dueDay,
       }];
     }),
-  [cards, installments, cardPaid, cardFinals]);
+  [cards, summary, cardPaid]);
 
   const expenseItems = useMemo(() =>
     fixedExpenses.map(fe => ({ id: fe.id, name: fe.name, amount: fe.amount, dueDay: 99, isPaid: paidSet.has(fe.id) })),
@@ -146,12 +141,13 @@ export default function BillsChecklist({
     incomes.map(inc => ({ id: inc.id, name: inc.name, amount: inc.amount, receiveDay: inc.receiveDay ?? 1, isReceived: receivedSet.has(inc.id) })),
   [incomes, receivedSet]);
 
-  const totalExpense    = useMemo(() => expenseItems.reduce((s, i) => s + i.amount, 0) + cardItems.reduce((s, i) => s + i.finalAmount, 0), [expenseItems, cardItems]);
-  const totalIncome     = useMemo(() => incomeItems.reduce((s, i) => s + i.amount, 0), [incomeItems]);
-  const paidExpense     = useMemo(() => expenseItems.filter(i => i.isPaid).reduce((s, i) => s + i.amount, 0) + cardItems.reduce((s, i) => s + i.paid, 0), [expenseItems, cardItems]);
-  const receivedIncome  = useMemo(() => incomeItems.filter(i => i.isReceived).reduce((s, i) => s + i.amount, 0), [incomeItems]);
+  // Totais vêm do mesmo computeMonthSummary dos cards/composição.
+  const totalExpense    = summary.totalExpense;
+  const totalIncome     = summary.totalIncome;
+  const paidExpense     = summary.paidExpense;
+  const receivedIncome  = summary.receivedIncome;
   const currentBalance  = receivedIncome - paidExpense;
-  const expectedBalance = totalIncome - totalExpense;
+  const expectedBalance = summary.freeToSpend;
 
   const totalBills  = expenseItems.length + cardItems.length;
   const paidBills   = expenseItems.filter(i => i.isPaid).length + cardItems.filter(i => i.isPaid && !i.isPartial).length;
@@ -452,4 +448,4 @@ export default function BillsChecklist({
       </AnimatePresence>
     </div>
   );
-}
+}

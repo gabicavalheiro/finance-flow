@@ -13,7 +13,8 @@ import {
   Sheet, SheetContent, SheetHeader, SheetTitle,
 } from '@/components/ui/sheet';
 import { formatCurrency } from '@/lib/helpers';
-import { computeInstallmentsForMonth, CardInvoice } from '@/lib/store';
+import { CardInvoice } from '@/lib/store';
+import type { computeMonthSummary } from '@/features/dashboard/calculations';
 import {
   CreditCard as CardType, FixedExpense, FixedIncome,
   VariableTransaction, Expense, BRAND_GRADIENTS,
@@ -30,6 +31,8 @@ interface Props {
   incomes:       FixedIncome[];
   varTxs:        VariableTransaction[];
   invoices?:     CardInvoice[];
+  /** Totais do dashboard — mesma fonte dos cards, sem cálculo paralelo. */
+  summary:       ReturnType<typeof computeMonthSummary>;
 }
 
 // ── Linha de item ──────────────────────────────────────────────────────────────
@@ -75,55 +78,42 @@ function GroupHeader({ label, total, type }: { label: string; total: number; typ
 // ── Componente principal ──────────────────────────────────────────────────────
 export default function BalanceBreakdownSheet({
   open, onClose, month,
-  cards, expenses, fixedExpenses, incomes, varTxs, invoices = [],
+  cards, fixedExpenses, incomes, varTxs, invoices = [], summary,
 }: Props) {
 
-  const installments = useMemo(
-    () => computeInstallmentsForMonth(expenses, cards, month),
-    [expenses, cards, month],
-  );
-
-  // ── Totais por cartão (usa fatura confirmada quando disponível) ───────────
   const invoiceMap = useMemo(
     () => new Map((invoices ?? []).map(inv => [inv.cardId, inv])),
     [invoices],
   );
 
-  const cardTotals = useMemo(() =>
-    cards.map(card => {
-      const confirmed = invoiceMap.get(card.id);
-      const calculated = installments
-        .filter(i => i.cardId === card.id)
-        .reduce((s, i) => s + i.amount, 0);
-      const amount = (confirmed && confirmed.actualAmount > 0)
-        ? confirmed.actualAmount
-        : calculated;
-      const isConfirmed = !!(confirmed && confirmed.actualAmount > 0);
-      return {
-        card, amount, isConfirmed,
-        count: installments.filter(i => i.cardId === card.id).length,
-      };
-    }).filter(c => c.amount > 0),
-  [cards, installments, invoiceMap]);
+  const cardTotals = cards.map(card => {
+    const confirmed = invoiceMap.get(card.id);
+    return {
+      card,
+      amount: summary.installmentsByCard.get(card.id) ?? 0,
+      isConfirmed: !!(confirmed && confirmed.actualAmount > 0),
+      count: summary.allInstallments.filter(i => i.cardId === card.id).length,
+    };
+  }).filter(c => c.amount > 0);
 
-  const totalCards = cardTotals.reduce((s, c) => s + c.amount, 0);
+  const totalCards = summary.totalCardSpent;
 
   // ── Gastos fixos ──────────────────────────────────────────────────────────
-  const totalFixed = fixedExpenses.reduce((s, f) => s + f.amount, 0);
+  const totalFixed = summary.totalFixed;
 
   // ── Variáveis ─────────────────────────────────────────────────────────────
   const varExp  = varTxs.filter(t => t.type === 'expense');
   const varInc  = varTxs.filter(t => t.type === 'income');
-  const totalVarExp = varExp.reduce((s, t) => s + t.amount, 0);
-  const totalVarInc = varInc.reduce((s, t) => s + t.amount, 0);
+  const totalVarExp = summary.totalVarExp;
+  const totalVarInc = summary.totalVarInc;
 
   // ── Receitas fixas ────────────────────────────────────────────────────────
-  const totalFixedIncome = incomes.reduce((s, i) => s + i.amount, 0);
+  const totalFixedIncome = summary.totalIncome - summary.totalVarInc;
 
   // ── Totais gerais ─────────────────────────────────────────────────────────
-  const totalIncome  = totalFixedIncome + totalVarInc;
-  const totalExpense = totalCards + totalFixed + totalVarExp;
-  const balance      = totalIncome - totalExpense;
+  const totalIncome  = summary.totalIncome;
+  const totalExpense = summary.totalExpense;
+  const balance      = summary.freeToSpend;
 
   return (
     <Sheet open={open} onOpenChange={v => { if (!v) onClose(); }}>
@@ -254,6 +244,10 @@ export default function BalanceBreakdownSheet({
                 </motion.div>
               ))}
             </>
+          )}
+
+          {summary.totalSubsNoCard > 0 && (
+            <Row label="Assinaturas sem cartão" sub="Cobrança direta" amount={summary.totalSubsNoCard} type="expense" indent />
           )}
 
           {/* Gastos variáveis */}
