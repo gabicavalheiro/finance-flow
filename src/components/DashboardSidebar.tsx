@@ -5,6 +5,9 @@ import { cn } from '@/lib/utils';
 import { CreditCard as CardType, FixedIncome, Expense, FixedExpense, VariableTransaction } from '@/lib/types';
 import { computeInstallmentsForMonth, CardInvoice } from '@/lib/store';
 import { getBudgets, Budget } from '@/lib/budgets';
+import { getEnvelopes, type Envelope } from '@/lib/envelopes';
+import { computeEnvelopeSpent, computeEnvelopeProgress, periodBounds } from '@/lib/envelopeProgress';
+import EnvelopeSettingsDialog from '@/components/EnvelopeSettingsDialog';
 import { resolveCategoryInfo } from '@/lib/customCategories';
 import { useCustomCategories } from '@/contexts/CustomCategoryContext';
 import { alignInstallmentsToInvoices } from '@/lib/invoiceAdjust';
@@ -43,6 +46,11 @@ export default function DashboardSidebar({
   const [budgetOpen, setBudgetOpen] = useState(false);
   const loadBudgets = useCallback(async () => { setBudgets(await getBudgets()); }, []);
   useEffect(() => { loadBudgets(); }, [loadBudgets]);
+
+  const [envelopes, setEnvelopes]     = useState<Envelope[]>([]);
+  const [envelopeOpen, setEnvelopeOpen] = useState(false);
+  const loadEnvelopes = useCallback(async () => { setEnvelopes(await getEnvelopes()); }, []);
+  useEffect(() => { loadEnvelopes(); }, [loadEnvelopes]);
 
   const installments    = useMemo(() => computeInstallmentsForMonth(expenses, cards, month), [expenses, cards, month]);
   const subInstallments = useMemo(() => subscriptionsAsInstallments(subscriptions, month), [subscriptions, month]);
@@ -88,6 +96,24 @@ export default function DashboardSidebar({
   // customCategories não é usado direto aqui, mas resolveCategoryInfo() lê o cache dele por baixo dos panos.
   // eslint-disable-next-line react-hooks/exhaustive-deps
     }), [budgets, spentByCategory, customCategories]);
+
+  // Lançamentos variáveis de despesa com data — único tipo com granularidade
+  // de dia, usado pra calcular o gasto de envelopes semanais.
+  const dailyExpenses = useMemo(() =>
+    varTxs.filter(t => t.type === 'expense').map(t => ({ category: t.category, amount: t.amount, date: t.date })),
+    [varTxs]);
+
+  const envelopeUsage = useMemo(() => {
+    const today = new Date();
+    return envelopes.map(e => {
+      const spent  = computeEnvelopeSpent(e, { monthlySpentByCategory: spentByCategory, dailyExpenses }, today);
+      const bounds = periodBounds(e.period, today, month);
+      const prog   = computeEnvelopeProgress(spent, e.amount, bounds, today.toISOString().slice(0, 10));
+      return { ...e, ...prog };
+  // customCategories entra só pra reagir quando as categorias terminam de carregar.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+    });
+  }, [envelopes, spentByCategory, dailyExpenses, month, customCategories]);
 
   const events = useMemo(() => {
     const list: { id: string; label: string; date: string; sortDay: number; amount: number; type: 'income' | 'expense' }[] = [];
@@ -147,15 +173,15 @@ export default function DashboardSidebar({
         </div>
 
         {/* ── ORÇAMENTOS ── */}
-        {budgetUsage.length > 0 && (
-          <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground/60">Orçamentos</p>
-              <button onClick={() => setBudgetOpen(true)}
-                className="flex items-center gap-1 text-[10px] text-primary/70 hover:text-primary transition-colors">
-                <Settings2 size={10} /> Editar
-              </button>
-            </div>
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground/60">Orçamentos</p>
+            <button onClick={() => setBudgetOpen(true)}
+              className="flex items-center gap-1 text-[10px] text-primary/70 hover:text-primary transition-colors">
+              <Settings2 size={10} /> {budgetUsage.length > 0 ? 'Editar' : 'Criar'}
+            </button>
+          </div>
+          {budgetUsage.length > 0 ? (
             <div className="space-y-2.5">
               {budgetUsage.slice(0, 5).map(b => (
                 <div key={b.category}>
@@ -176,8 +202,54 @@ export default function DashboardSidebar({
                 </div>
               ))}
             </div>
+          ) : (
+            <p className="text-[11px] text-muted-foreground/60">Defina um limite mensal por categoria.</p>
+          )}
+        </div>
+
+        {/* ── ENVELOPES ── */}
+        <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground/60">Envelopes</p>
+            <button onClick={() => setEnvelopeOpen(true)}
+              className="flex items-center gap-1 text-[10px] text-primary/70 hover:text-primary transition-colors">
+              <Settings2 size={10} /> {envelopeUsage.length > 0 ? 'Editar' : 'Criar'}
+            </button>
           </div>
-        )}
+          {envelopeUsage.length > 0 ? (
+            <div className="space-y-2.5">
+              {envelopeUsage.map(e => {
+                const pctCapped = Math.min(e.pct, 100);
+                return (
+                  <div key={e.id}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs text-foreground/80 font-medium">
+                        {e.label} <span className="text-[9px] text-muted-foreground/50 font-normal">{e.period === 'weekly' ? 'semana' : 'mês'}</span>
+                      </span>
+                      <span className="text-[10px] tabular-nums"
+                        style={{ color: e.pct > 90 ? 'hsl(0 72% 55%)' : e.pct > 70 ? 'hsl(38 92% 50%)' : 'hsl(var(--muted-foreground))' }}>
+                        {fmt(e.spent)}<span className="text-muted-foreground/40"> / {fmt(e.amount)}</span>
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-secondary overflow-hidden">
+                      <div className="h-full rounded-full transition-all duration-500"
+                        style={{
+                          width: `${pctCapped}%`,
+                          background: e.pct > 90 ? 'hsl(0 72% 55%)' : e.pct > 70 ? 'hsl(38 92% 50%)' : 'hsl(var(--primary))',
+                        }} />
+                    </div>
+                    <p className="mt-1 text-[10px] text-muted-foreground/60">
+                      {e.remaining >= 0 ? `Resta ${fmt(e.remaining)}` : `Estourou ${fmt(-e.remaining)}`}
+                      {e.overPace && ` · no ritmo atual, projeta ${fmt(e.projected)}`}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-[11px] text-muted-foreground/60">Agrupe várias categorias no mesmo limite (ex.: delivery + saídas + Uber).</p>
+          )}
+        </div>
 
         {/* ── PRÓXIMOS EVENTOS ── */}
         {events.length > 0 && (
@@ -217,6 +289,7 @@ export default function DashboardSidebar({
       </div>
 
       <BudgetSettingsDialog open={budgetOpen} onClose={() => setBudgetOpen(false)} onSaved={loadBudgets} />
+      <EnvelopeSettingsDialog open={envelopeOpen} onClose={() => setEnvelopeOpen(false)} onSaved={loadEnvelopes} />
     </>
   );
-}
+}
