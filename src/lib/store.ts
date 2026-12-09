@@ -201,10 +201,47 @@ export async function deleteIncome(id: string): Promise<void> {
 }
 
 // ─── Variable Transactions ────────────────────────────────────────────────────
+
+/** Prefixo usado manualmente, antes de existir o tipo `transfer`, para marcar
+ *  previsões de pagamento de fatura lançadas como despesa comum (ver roteiro
+ *  de melhorias, Fase 1 — migração dos itens [Previsão]). */
+const PREVISAO_PREFIX = '[Previsão]';
+
+/** Função pura: detecta um lançamento no padrão antigo (`type: 'expense'`
+ *  com nome prefixado `[Previsão]`) e devolve a versão migrada
+ *  (`type: 'transfer'`, prefixo removido). Devolve `null` quando o item não
+ *  precisa de conversão — inclusive já convertido, porque depois de migrado
+ *  ele deixa de casar com o padrão e não é reprocessado nas cargas seguintes. */
+export function migratePrevisaoTransaction(tx: VariableTransaction): VariableTransaction | null {
+  if (tx.type !== 'expense' || !tx.name.startsWith(PREVISAO_PREFIX)) return null;
+  return {
+    ...tx,
+    type: 'transfer',
+    name: tx.name.slice(PREVISAO_PREFIX.length).trim(),
+  };
+}
+
+/** Aplica `migratePrevisaoTransaction` numa lista recém-carregada do Firestore,
+ *  persistindo cada conversão encontrada. Só grava quando há mudança — itens
+ *  comuns e previsões já migradas passam direto, sem nenhuma escrita. */
+async function applyPrevisaoMigration(txs: VariableTransaction[]): Promise<VariableTransaction[]> {
+  return Promise.all(txs.map(async (tx) => {
+    const migrated = migratePrevisaoTransaction(tx);
+    if (!migrated) return tx;
+    try {
+      await updateItem('variableTransactions', tx.id, { type: migrated.type, name: migrated.name });
+    } catch (err) {
+      console.error('migratePrevisaoTransaction:', err);
+      return tx; // falha ao persistir — mantém original, tenta de novo na próxima carga
+    }
+    return migrated;
+  }));
+}
+
 export async function getVariableTransactions(): Promise<VariableTransaction[]> {
   return queryCache.get(
     'variable_all',
-    () => getAll<VariableTransaction>('variableTransactions', 'date', 'desc'),
+    async () => applyPrevisaoMigration(await getAll<VariableTransaction>('variableTransactions', 'date', 'desc')),
     TTL.DYNAMIC,
   );
 }
@@ -218,7 +255,7 @@ export async function getVariableForMonth(month: string): Promise<VariableTransa
         where('date', '<=', `${month}-31`),
         orderBy('date', 'desc'),
       ));
-      return snap.docs.map((d) => d.data() as VariableTransaction);
+      return applyPrevisaoMigration(snap.docs.map((d) => d.data() as VariableTransaction));
     } catch (err) {
       console.error('getVariableForMonth:', err);
       return [];
