@@ -2,6 +2,9 @@
 import { getDocs, setDoc, updateDoc, deleteDoc, orderBy, query, serverTimestamp } from 'firebase/firestore';
 import { userCol, userDoc } from './firestorePaths';
 import { MonthlyInstallment, ExpenseCategory } from './types';
+import { SubscriptionStatus, chargesInMonth, activeFromStatus } from './subscriptionStatus';
+export { resolveSubscriptionStatus, activeFromStatus, chargesInMonth, SUBSCRIPTION_STATUS_CONFIG, SUBSCRIPTION_STATUS_ORDER } from './subscriptionStatus';
+export type { SubscriptionStatus } from './subscriptionStatus';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -29,7 +32,20 @@ export interface Subscription {
   billingCycle: BillingCycle;
   billingDay:   number;
   category:     string;
+  /** false = pausada ou cancelada (legado). `status` abaixo é mais granular —
+   *  ver `resolveSubscriptionStatus` em `lib/subscriptionStatus.ts`. */
   active:       boolean;
+  /** Status granular (Prioridade 4 do roteiro). Ausente (legado) é resolvido
+   *  a partir de `active`. */
+  status?:      SubscriptionStatus;
+  /** Só relevante quando status = 'cancelada': até quando o acesso contratado
+   *  ainda vale (ela continua cobrando/aparecendo nos totais até esse mês). */
+  accessUntil?: string;
+  /** Data em que o cancelamento foi solicitado/efetivado. Informativo. */
+  cancelDate?:  string;
+  /** Consumo extra médio, cobrado por uso (ex.: créditos de IA) — fica
+   *  separado de `amount` (a mensalidade fixa) em qualquer total exibido. */
+  variableAverage?: number;
   paidMonths:   string[];
   cardId?:      string;
   icon?:        string;
@@ -40,9 +56,16 @@ export interface Subscription {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Retorna o custo mensal equivalente. Anual ÷ 12. */
+/** Retorna o custo mensal equivalente da mensalidade FIXA. Anual ÷ 12.
+ *  Não inclui `variableAverage` (consumo extra) — ver `totalMonthlyAmount`. */
 export function monthlyAmount(s: Subscription): number {
   return s.billingCycle === 'annual' ? s.amount / 12 : s.amount;
+}
+
+/** Mensalidade fixa + consumo extra médio (ex.: créditos de IA), quando a
+ *  tela precisa do total "tudo incluso" em vez dos dois valores separados. */
+export function totalMonthlyAmount(s: Subscription): number {
+  return monthlyAmount(s) + (s.variableAverage ?? 0);
 }
 
 /**
@@ -54,7 +77,7 @@ export function subscriptionsAsInstallments(
   month: string,
 ): MonthlyInstallment[] {
   return subscriptions
-    .filter(s => s.active && !!s.cardId)
+    .filter(s => chargesInMonth(s, month) && !!s.cardId)
     .map(s => ({
       expenseId:         s.id,
       expenseName:       `${s.name} (assinatura)`,
@@ -115,4 +138,16 @@ export async function toggleSubscriptionActive(
   active: boolean,
 ): Promise<void> {
   await updateDoc(userDoc('subscriptions', id), { active });
+}
+
+/** Troca o status granular e mantém o `active` legado em sincronia (mesmo
+ *  padrão de `setCardStatus` em lib/store.ts). */
+export async function setSubscriptionStatus(
+  id: string,
+  status: SubscriptionStatus,
+  extra?: { accessUntil?: string; cancelDate?: string },
+): Promise<void> {
+  await updateDoc(userDoc('subscriptions', id), stripUndefined({
+    status, active: activeFromStatus(status), ...extra,
+  }));
 }

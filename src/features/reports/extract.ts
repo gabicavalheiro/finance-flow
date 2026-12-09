@@ -4,7 +4,7 @@
 // das abas de gráfico (inclui também as rendas, que os gráficos tratam agregadas).
 
 import { resolveCategoryInfo } from '@/lib/customCategories';
-import { monthlyAmount, type Subscription } from '@/lib/subscriptions';
+import { monthlyAmount, chargesInMonth, type Subscription } from '@/lib/subscriptions';
 import type {
   CreditCard, FixedExpense, FixedIncome, MonthlyInstallment, VariableTransaction,
 } from '@/lib/types';
@@ -77,7 +77,7 @@ export function buildExtractItems({ month, installments, fixed, incomes, varTxs,
   }
 
   for (const sub of subscriptions) {
-    if (!sub.active) continue;
+    if (!chargesInMonth(sub, month)) continue;
     const info = resolveCategoryInfo('subscription');
     items.push({
       id: `sub-${sub.id}`,

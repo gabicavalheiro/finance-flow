@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { CreditCard as CardType, FixedIncome, Expense, FixedExpense, VariableTransaction } from '@/lib/types';
 import { computeInstallmentsForMonth, CardInvoice } from '@/lib/store';
 import { getBudgets, Budget } from '@/lib/budgets';
+import { chargesInMonth } from '@/lib/subscriptionStatus';
 import { getEnvelopes, type Envelope } from '@/lib/envelopes';
 import { computeEnvelopeSpent, computeEnvelopeProgress, periodBounds } from '@/lib/envelopeProgress';
 import EnvelopeSettingsDialog from '@/components/EnvelopeSettingsDialog';
@@ -67,13 +68,13 @@ export default function DashboardSidebar({
     }, 0), [cards, invoiceMap, allInst]);
 
   const totalFix   = fixedExpenses.reduce((s, f) => s + f.amount, 0);
-  const totalSubsN = useMemo(() => subscriptions.filter(s => s.active && !s.cardId).reduce((s, sub) => s + monthlyAmount(sub), 0), [subscriptions]);
+  const totalSubsN = useMemo(() => subscriptions.filter(s => chargesInMonth(s, month) && !s.cardId).reduce((s, sub) => s + monthlyAmount(sub), 0), [subscriptions, month]);
   const totalVarE  = varTxs.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
   const totalVarI  = varTxs.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
   const totalExp   = totalCard + totalFix + totalSubsN + totalVarE;
   const totalInc   = incomes.reduce((s, i) => s + i.amount, 0) + totalVarI;
   const balance    = totalInc - totalExp;
-  const totalSubs  = useMemo(() => subscriptions.filter(s => s.active).reduce((s, sub) => s + monthlyAmount(sub), 0), [subscriptions]);
+  const totalSubs  = useMemo(() => subscriptions.filter(s => chargesInMonth(s, month)).reduce((s, sub) => s + monthlyAmount(sub), 0), [subscriptions, month]);
   const ratio      = totalInc > 0 ? Math.min(100, Math.round((totalExp / totalInc) * 100)) : 0;
 
   const spentByCategory = useMemo(() => {
@@ -81,9 +82,9 @@ export default function DashboardSidebar({
     for (const i of allInstAdj) map[i.category] = (map[i.category] || 0) + i.amount;
     for (const f of fixedExpenses) map[f.category] = (map[f.category] || 0) + f.amount;
     for (const v of varTxs.filter(t => t.type === 'expense')) map[v.category] = (map[v.category] || 0) + v.amount;
-    for (const s of subscriptions.filter(s => s.active && !s.cardId)) map[s.category] = (map[s.category] || 0) + monthlyAmount(s);
+    for (const s of subscriptions.filter(s => chargesInMonth(s, month) && !s.cardId)) map[s.category] = (map[s.category] || 0) + monthlyAmount(s);
     return map;
-  }, [allInstAdj, fixedExpenses, varTxs, subscriptions]);
+  }, [allInstAdj, fixedExpenses, varTxs, subscriptions, month]);
 
   // Só pra reagir quando as categorias próprias terminam de carregar (ver customCategories.ts).
   const { customCategories } = useCustomCategories();
@@ -166,7 +167,7 @@ export default function DashboardSidebar({
           </div>
           {totalSubs > 0 && (
             <div className="px-4 py-2.5 flex items-center justify-between border-t border-border">
-              <span className="text-[11px] text-muted-foreground">Assinaturas ({subscriptions.filter(s => s.active).length}x)</span>
+              <span className="text-[11px] text-muted-foreground">Assinaturas ({subscriptions.filter(s => chargesInMonth(s, month)).length}x)</span>
               <span className="text-[11px] font-semibold text-destructive">{fmt(totalSubs)}</span>
             </div>
           )}

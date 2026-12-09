@@ -3,7 +3,7 @@ import {
   computeCategoryTotals,
   CardInvoice,
 } from '@/lib/store';
-import { subscriptionsAsInstallments, monthlyAmount, Subscription } from '@/lib/subscriptions';
+import { subscriptionsAsInstallments, monthlyAmount, Subscription, chargesInMonth } from '@/lib/subscriptions';
 import type {
   CreditCard, Expense, FixedExpense, FixedIncome, VariableTransaction,
 } from '@/lib/types';
@@ -88,9 +88,11 @@ export function computeMonthSummary(inp: MonthSummaryInput) {
   // contá-las de novo aqui duplicaria o gasto (ver roteiro de melhorias, P1).
   const totalTransfers = varTxs.filter(t => t.type === 'transfer').reduce((s, t) => s + t.amount, 0);
   const totalIncome = incomes.reduce((s, i) => s + i.amount, 0) + totalVarInc;
-  // Assinaturas sem cartão (cobradas direto, não via fatura)
+  // Assinaturas sem cartão (cobradas direto, não via fatura). chargesInMonth
+  // considera status/accessUntil — uma cancelada some do mês seguinte ao
+  // fim do acesso contratado (Prioridade 4 do roteiro).
   const totalSubsNoCard = subscriptions
-    .filter(s => s.active && !s.cardId)
+    .filter(s => chargesInMonth(s, month) && !s.cardId)
     .reduce((s, sub) => s + monthlyAmount(sub), 0);
 
   const totalExpense = totalCardSpent + fixedExpenses.reduce((s, f) => s + f.amount, 0) + totalVarExp + totalSubsNoCard;
