@@ -125,7 +125,7 @@ export default function Dashboard() {
   const {
     allInstallments, installmentsByCard,
     totalIncome, totalExpense, balance,
-    toReceive, committedAmount, freeToSpend, expenseRatio, pieData,
+    toReceive, committedAmount, freeToSpend, expenseRatio, pieData, txCount,
   } = summary;
   const getExpenseById = (id: string) => expenses.find(e => e.id === id);
 
