@@ -9,11 +9,12 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/lib/helpers';
-import { addExpense, addVariableTransaction, getCards } from '@/lib/store';
+import { addExpense, addVariableTransaction, getCards, getExpenses, getVariableTransactions } from '@/lib/store';
 import { getCustomCategories } from '@/lib/customCategories';
 import { CreditCard } from '@/lib/types';
 import {
   generateImportTemplate, readSpreadsheetRows, buildImportRows, ParsedImportRow,
+  collectImportKeys, markDuplicates,
 } from '@/lib/importTransactions';
 
 interface Props {
@@ -58,19 +59,28 @@ export default function ImportSpreadsheetDialog({ open, onOpenChange, onAdded }:
     setLoadingFile(true);
     setFileName(file.name);
     try {
-      const [rawRows, cards, customCats] = await Promise.all([
+      const [rawRows, cards, customCats, existingExpenses, existingTx] = await Promise.all([
         readSpreadsheetRows(file),
         getCards(),
         getCustomCategories(),
+        getExpenses(),
+        getVariableTransactions(),
       ]);
       if (rawRows.length === 0) {
         toast.error('Planilha vazia ou em formato não reconhecido');
         setLoadingFile(false);
         return;
       }
-      const parsed = buildImportRows(rawRows, cards, customCats);
+      const parsed = markDuplicates(
+        buildImportRows(rawRows, cards, customCats),
+        collectImportKeys(existingExpenses, existingTx),
+      );
       setRows(parsed);
-      setIncluded(new Set(parsed.filter(r => r.errors.length === 0).map(r => r.rowNumber)));
+      // Duplicados entram desmarcados: reimportar o mesmo arquivo não duplica
+      // nada a menos que o usuário marque a linha na mão.
+      setIncluded(new Set(
+        parsed.filter(r => r.errors.length === 0 && !r.duplicate).map(r => r.rowNumber),
+      ));
       setStep('preview');
     } catch (err) {
       console.error(err);
@@ -89,6 +99,7 @@ export default function ImportSpreadsheetDialog({ open, onOpenChange, onAdded }:
 
   const validRows   = rows.filter(r => r.errors.length === 0);
   const invalidRows = rows.filter(r => r.errors.length > 0);
+  const duplicateRows = rows.filter(r => r.duplicate);
   const selectedCount = rows.filter(r => included.has(r.rowNumber)).length;
 
   const handleImport = async () => {
@@ -197,6 +208,13 @@ export default function ImportSpreadsheetDialog({ open, onOpenChange, onAdded }:
                   {invalidRows.length} com erro (não serão importados)
                 </>
               )}
+              {duplicateRows.length > 0 && (
+                <>
+                  <span className="mx-1">·</span>
+                  <AlertTriangle size={13} className="text-amber-400 shrink-0" />
+                  {duplicateRows.length} já importado(s)
+                </>
+              )}
             </div>
 
             <div className="px-3 py-3 space-y-1.5 overflow-y-auto flex-1">
@@ -208,7 +226,11 @@ export default function ImportSpreadsheetDialog({ open, onOpenChange, onAdded }:
                     key={row.rowNumber}
                     className={cn(
                       'flex items-start gap-3 rounded-xl px-3 py-2.5 border',
-                      hasError ? 'border-destructive/30 bg-destructive/5' : 'border-border/50 bg-secondary/40',
+                      hasError
+                        ? 'border-destructive/30 bg-destructive/5'
+                        : row.duplicate
+                          ? 'border-amber-500/40 bg-amber-500/5'
+                          : 'border-border/50 bg-secondary/40',
                     )}
                   >
                     <Checkbox
@@ -224,6 +246,11 @@ export default function ImportSpreadsheetDialog({ open, onOpenChange, onAdded }:
                           : <ArrowLeftRight size={11} className="text-muted-foreground shrink-0" />}
                         <span className="text-sm font-medium truncate">{row.name || `Linha ${row.rowNumber}`}</span>
                         <span className="text-[10px] text-muted-foreground">· {row.categoryLabel}</span>
+                        {row.duplicate && (
+                          <span className="text-[9px] font-bold uppercase tracking-widest text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded-full shrink-0">
+                            duplicado
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         Linha {row.rowNumber}

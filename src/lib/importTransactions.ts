@@ -10,22 +10,22 @@
 import * as XLSX from 'xlsx';
 import {
   CreditCard, Expense, VariableTransaction,
-  ExpenseCategory, IncomeCategory, PaymentMethod,
-  CATEGORY_CONFIG, INCOME_CATEGORY_CONFIG, PAYMENT_METHOD_CONFIG,
+  ExpenseCategory, IncomeCategory, PaymentMethod, Responsavel,
+  CATEGORY_CONFIG, INCOME_CATEGORY_CONFIG, PAYMENT_METHOD_CONFIG, RESPONSAVEL_CONFIG,
 } from './types';
 import { CustomCategory } from './customCategories';
 import { generateId } from './helpers';
 
 // ─── Colunas do modelo ──────────────────────────────────────────────────────
 export const TEMPLATE_HEADERS = [
-  'tipo', 'movimento', 'data', 'nome', 'valor', 'categoria', 'forma_pagamento', 'cartao', 'parcelas', 'parcela_atual',
+  'tipo', 'movimento', 'data', 'nome', 'valor', 'categoria', 'forma_pagamento', 'cartao', 'parcelas', 'parcela_atual', 'responsavel',
 ] as const;
 
 const TEMPLATE_EXAMPLE_ROWS = [
-  ['variavel', 'despesa', '05/08/2026', 'Supermercado',      '250.90', 'Alimentação', 'PIX',    '',            '', ''],
-  ['variavel', 'receita', '01/08/2026', 'Freelance design',  '600',    'Freelance',   'Transferência', '',      '', ''],
-  ['cartao',   '',        '10/08/2026', 'Notebook novo',     '3600',   'Compras',     '',       'Nubank •1234', '6', ''],
-  ['cartao',   '',        '16/11/2026', 'Celular (já na 3ª)', '250',  'Compras',     '',       'Nubank •1234', '10', '3'],
+  ['variavel', 'despesa', '05/08/2026', 'Supermercado',      '250.90', 'Alimentação', 'PIX',    '',            '', '', 'gabriela'],
+  ['variavel', 'receita', '01/08/2026', 'Freelance design',  '600',    'Freelance',   'Transferência', '',      '', '', 'luan'],
+  ['cartao',   '',        '10/08/2026', 'Notebook novo',     '3600',   'Compras',     '',       'Nubank •1234', '6', '', 'ambos'],
+  ['cartao',   '',        '16/11/2026', 'Celular (já na 3ª)', '250',  'Compras',     '',       'Nubank •1234', '10', '3', ''],
 ];
 
 function normalize(s: unknown): string {
@@ -66,6 +66,9 @@ const HEADER_ALIASES: Record<string, string> = {
 
   observacao: 'observacao', obs: 'observacao', nota: 'observacao', notas: 'observacao',
   comentario: 'observacao', comentarios: 'observacao',
+
+  responsavel: 'responsavel', responsible: 'responsavel', quem: 'responsavel',
+  quem_pagou: 'responsavel', responsavel_gasto: 'responsavel',
 };
 
 function normalizeHeaderKey(h: string): string {
@@ -110,6 +113,7 @@ export function generateImportTemplate(cards: CreditCard[]): void {
     ['cartao', 'apenas para tipo=cartao: nome do cartão cadastrado (ou parte do nome/últimos dígitos)'],
     ['parcelas', 'apenas para tipo=cartao: número de parcelas (padrão 1). Também aceita "3/10"'],
     ['parcela_atual', 'opcional, tipo=cartao: qual parcela cai no mês da "data". Se preenchida, "valor" é o valor DA PARCELA'],
+    ['responsavel', 'opcional: Gabriela, Luan, Ambos (ou "Nós dois") ou A confirmar — se vazio, fica sem responsável'],
     ['', ''],
     ['Categorias de despesa', expenseCats.join(', ')],
     ['Categorias de receita', incomeCats.join(', ')],
@@ -295,6 +299,109 @@ function findCard(input: string, cards: CreditCard[]): CreditCard | undefined {
   });
 }
 
+// ─── Responsável ────────────────────────────────────────────────────────────
+function buildResponsavelMap(): Map<string, Responsavel> {
+  const map = new Map<string, Responsavel>();
+  (Object.entries(RESPONSAVEL_CONFIG) as [Responsavel, { label: string }][]).forEach(([id, cfg]) => {
+    map.set(normalize(cfg.label), id);
+    map.set(normalize(id), id);
+  });
+  // Como as pessoas costumam escrever na planilha
+  map.set('os dois', 'ambos');
+  map.set('casal', 'ambos');
+  map.set('confirmar', 'a_confirmar');
+  return map;
+}
+
+// ─── Chave de deduplicação ──────────────────────────────────────────────────
+/**
+ * Chave determinística de um lançamento importado.
+ *
+ * Mesma linha na planilha ⇒ mesma chave (e é isso que permite reconhecer que
+ * um arquivo já foi importado). Usa só dados que sobrevivem ao arredondamento
+ * da planilha: tipo/movimento, data, nome normalizado (sem acento/maiúscula),
+ * valor em centavos, categoria, cartão (ou forma de pagamento) e parcelas.
+ */
+export interface ImportKeyInput {
+  kind: 'variable' | 'card';
+  movement: 'income' | 'expense' | 'transfer';
+  /** 'YYYY-MM-DD' */
+  date: string;
+  name: string;
+  /** Em reais — vira centavos aqui dentro pra não depender de float. */
+  amount: number;
+  category: string;
+  /** tipo=variable */
+  paymentMethod?: string;
+  /** tipo=card */
+  cardId?: string;
+  /** tipo=card, quando houver mais de uma parcela */
+  installments?: number;
+}
+
+export function makeImportKey(input: ImportKeyInput): string {
+  const cents = Math.round((Number.isFinite(input.amount) ? input.amount : 0) * 100);
+  return [
+    input.kind,
+    input.movement,
+    input.date,
+    normalize(input.name).replace(/\s+/g, ' '),
+    String(cents),
+    input.category,
+    input.kind === 'card' ? (input.cardId ?? '') : (input.paymentMethod ?? ''),
+    input.installments && input.installments > 1 ? String(input.installments) : '',
+  ].join('|');
+}
+
+/** Chave de uma compra no cartão já salva. */
+export function importKeyForExpense(e: Expense): string {
+  return makeImportKey({
+    kind: 'card', movement: 'expense', date: e.date, name: e.name,
+    amount: e.totalAmount, category: e.category,
+    cardId: e.cardId, installments: e.installments,
+  });
+}
+
+/** Chave de um lançamento variável já salvo. */
+export function importKeyForTransaction(tx: VariableTransaction): string {
+  return makeImportKey({
+    kind: 'variable', movement: tx.type, date: tx.date, name: tx.name,
+    amount: tx.amount, category: tx.category, paymentMethod: tx.paymentMethod,
+  });
+}
+
+/**
+ * Chaves dos lançamentos que já existem no app. Usa `importKey` quando o item
+ * foi importado por esta versão e recalcula dos campos nos itens antigos (os
+ * que já estavam no app antes da deduplicação existir).
+ */
+export function collectImportKeys(
+  expenses: Expense[],
+  transactions: VariableTransaction[],
+): Set<string> {
+  const keys = new Set<string>();
+  expenses.forEach(e => keys.add(e.importKey || importKeyForExpense(e)));
+  transactions.forEach(tx => keys.add(tx.importKey || importKeyForTransaction(tx)));
+  return keys;
+}
+
+/** Marca como duplicadas as linhas cuja chave já existe. Duplicada continua
+ *  marcável — quem decide importar de novo é o usuário. */
+export function markDuplicates(
+  rows: ParsedImportRow[],
+  existingKeys: Set<string>,
+): ParsedImportRow[] {
+  return rows.map(r => (
+    r.importKey && existingKeys.has(r.importKey)
+      ? {
+        ...r,
+        duplicate: true,
+        warnings: [...r.warnings, 'Já importado antes — desmarcado por padrão'],
+      }
+      : r
+  ));
+}
+
 // ─── Tipo de resultado por linha ────────────────────────────────────────────
 export interface ParsedImportRow {
   rowNumber: number;
@@ -305,6 +412,10 @@ export interface ParsedImportRow {
   categoryLabel: string;
   errors: string[];
   warnings: string[];
+  /** Chave de deduplicação — vazia em linhas com erro. */
+  importKey: string;
+  /** true = já existe lançamento com a mesma chave. */
+  duplicate?: boolean;
   transaction?: VariableTransaction;
   expense?: Expense;
 }
@@ -316,6 +427,7 @@ export function buildImportRows(
 ): ParsedImportRow[] {
   const { expense: expenseIdx, income: incomeIdx } = buildCategoryMaps(customCategories);
   const paymentMap = buildPaymentMap();
+  const responsavelMap = buildResponsavelMap();
 
   // Normaliza as chaves de cada linha — aceita variações de acento/maiúscula
   // e cabeçalhos "reais" (ex: "Descrição" → nome, "Valor (R$)" → valor).
@@ -393,6 +505,15 @@ export function buildImportRows(
     let transaction: VariableTransaction | undefined;
     let expense: Expense | undefined;
 
+    // Responsável (opcional) — vale pros dois tipos de linha
+    let responsavel: Responsavel | undefined;
+    const responsavelInput = String(raw['responsavel'] ?? '').trim();
+    if (responsavelInput) {
+      const found = responsavelMap.get(normalize(responsavelInput));
+      if (found) responsavel = found;
+      else warnings.push(`Responsável "${responsavelInput}" não reconhecido — ficará sem responsável`);
+    }
+
     if (kind === 'variable') {
       const methodInput = String(raw['forma_pagamento'] ?? '').trim();
       let paymentMethod: PaymentMethod = 'other';
@@ -411,7 +532,9 @@ export function buildImportRows(
           paymentMethod,
           category: category as ExpenseCategory | IncomeCategory,
           date: date as string,
+          responsavel,
         };
+        transaction.importKey = importKeyForTransaction(transaction);
       }
     } else {
       let card: CreditCard | undefined = matchedCard;
@@ -481,13 +604,17 @@ export function buildImportRows(
           category: category as ExpenseCategory,
           date: expenseDate,
           installments: parcelas,
+          responsavel,
         };
+        expense.importKey = importKeyForExpense(expense);
       }
     }
 
     return {
       rowNumber, kind, name, amount, date, categoryLabel,
-      errors, warnings, transaction, expense,
+      errors, warnings,
+      importKey: transaction?.importKey ?? expense?.importKey ?? '',
+      transaction, expense,
     };
   });
 }

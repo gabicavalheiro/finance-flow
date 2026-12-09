@@ -58,6 +58,9 @@ export interface Expense {
   responsavel?: Responsavel;
   /** Só relevante quando responsavel = 'ambos'. */
   split?: SplitInfo;
+  /** Chave determinística da importação por planilha — permite pular linhas
+   *  que já foram importadas. Ausente em lançamentos criados na mão. */
+  importKey?: string;
 }
 
 export interface FixedExpense {
@@ -157,6 +160,9 @@ export interface VariableTransaction {
   date: string;
   responsavel?: Responsavel;
   split?: SplitInfo;
+  /** Chave determinística da importação por planilha — permite pular linhas
+   *  que já foram importadas. Ausente em lançamentos criados na mão. */
+  importKey?: string;
 }
 
 export const PAYMENT_METHOD_CONFIG: Record<PaymentMethod, { label: string; icon: string }> = {
