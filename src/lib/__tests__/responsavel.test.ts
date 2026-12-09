@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeSplit, aggregateSplit } from '../responsavel';
+import { computeSplit, aggregateSplit, needsConfirmation } from '../responsavel';
 
 describe('computeSplit', () => {
   it('retorna null quando não é "ambos"', () => {
@@ -48,5 +48,36 @@ describe('aggregateSplit', () => {
   it('agregado vazio quando não há compartilhados', () => {
     const agg = aggregateSplit([{ totalAmount: 100, responsavel: 'gabriela' as const }]);
     expect(agg).toEqual({ total: 0, gabrielaShare: 0, luanShare: 0, reimbursedAmount: 0, balance: 0 });
+  });
+});
+
+describe('needsConfirmation (fila "A confirmar")', () => {
+  it('entra quando o responsável está "a confirmar"', () => {
+    expect(needsConfirmation({
+      responsavel: 'a_confirmar', category: 'food', isExpense: true,
+    })).toBe(true);
+  });
+
+  it('entra quando a categoria ainda é "Outros"', () => {
+    expect(needsConfirmation({
+      responsavel: 'gabriela', category: 'other', isExpense: true,
+    })).toBe(true);
+    expect(needsConfirmation({
+      responsavel: 'luan', category: 'other_income', isExpense: false,
+    })).toBe(true);
+  });
+
+  it('item completo fica fora da fila', () => {
+    expect(needsConfirmation({
+      responsavel: 'gabriela', category: 'food', isExpense: true,
+    })).toBe(false);
+    expect(needsConfirmation({
+      responsavel: 'ambos', category: 'transport', isExpense: true,
+    })).toBe(false);
+  });
+
+  it('despesa sem responsável entra; receita/transferência sem responsável não', () => {
+    expect(needsConfirmation({ category: 'home', isExpense: true })).toBe(true);
+    expect(needsConfirmation({ category: 'salary', isExpense: false })).toBe(false);
   });
 });

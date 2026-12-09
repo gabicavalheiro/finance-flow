@@ -67,3 +67,31 @@ export function aggregateSplit(items: Splittable[]): SplitBreakdown {
     balance: round2(luanShare - reimbursedAmount),
   };
 }
+
+// ─── Fila "A confirmar" ──────────────────────────────────────────────────────
+
+/** Categorias que indicam lançamento ainda não classificado. */
+const PENDING_CATEGORIES = new Set(['other', 'other_income']);
+
+export interface ConfirmableItem {
+  responsavel?: Responsavel;
+  /** Categoria do lançamento ('other' / 'other_income' = a classificar). */
+  category?: string;
+  /** true quando é despesa (gasto): parcela de cartão ou variável de saída.
+   *  Receita e transferência só entram na fila por responsável/categoria. */
+  isExpense?: boolean;
+}
+
+/**
+ * Regra da fila "A confirmar" da lista de lançamentos:
+ *  1. `responsavel === 'a_confirmar'`;
+ *  2. despesa (variável ou cartão) sem responsável definido;
+ *  3. categoria ainda genérica ('other' / 'other_income').
+ *
+ * Função pura — não conhece UI nem Firestore.
+ */
+export function needsConfirmation(item: ConfirmableItem): boolean {
+  if (item.responsavel === 'a_confirmar') return true;
+  if (PENDING_CATEGORIES.has(String(item.category ?? ''))) return true;
+  return item.isExpense === true && !item.responsavel;
+}

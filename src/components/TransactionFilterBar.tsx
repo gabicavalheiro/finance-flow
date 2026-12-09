@@ -17,11 +17,13 @@ interface Props {
   clearFilters: () => void;
   availableCategories: AvailableCategory[];
   cards: CreditCard[];
+  /** Quantos lançamentos estão pendentes de confirmação hoje. */
+  pendingCount: number;
 }
 
 export default function TransactionFilterBar({
   open, onToggle, filters, setFilters,
-  activeCount, clearFilters, availableCategories, cards,
+  activeCount, clearFilters, availableCategories, cards, pendingCount,
 }: Props) {
   const set = (patch: Partial<TransactionFilters>) => setFilters({ ...filters, ...patch });
 
@@ -89,6 +91,23 @@ export default function TransactionFilterBar({
                   </button>
                 )}
               </div>
+            </div>
+
+            {/* Fila "A confirmar" */}
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-muted-foreground">Pendências</label>
+              <div className="flex flex-wrap gap-1.5">
+                <Chip
+                  active={filters.pending}
+                  onClick={() => set({ pending: !filters.pending })}
+                >
+                  A confirmar
+                  <span className="tabular-nums opacity-70">{pendingCount}</span>
+                </Chip>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Sem responsável, com responsável "a confirmar" ou ainda na categoria "Outros".
+              </p>
             </div>
 
             {/* Categoria */}

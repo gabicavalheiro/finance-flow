@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { MonthlyInstallment, VariableTransaction, FixedExpense, CreditCard } from '@/lib/types';
 import { resolveCategoryInfo } from '@/lib/customCategories';
 import { useCustomCategories } from '@/contexts/CustomCategoryContext';
+import { needsConfirmation } from '@/lib/responsavel';
 
 export interface TransactionFilters {
   search:    string;
@@ -9,10 +10,12 @@ export interface TransactionFilters {
   cardId:    string;   // '' = todos
   dateFrom:  string;   // YYYY-MM-DD ou ''
   dateTo:    string;
+  /** Fila "A confirmar": só o que precisa de responsável/categoria. */
+  pending:   boolean;
 }
 
 const EMPTY: TransactionFilters = {
-  search: '', category: '', cardId: '', dateFrom: '', dateTo: '',
+  search: '', category: '', cardId: '', dateFrom: '', dateTo: '', pending: false,
 };
 
 function matchSearch(text: string, q: string) {
@@ -37,7 +40,7 @@ export function useTransactionFilter(
 
   const activeCount = [
     filters.search, filters.category, filters.cardId,
-    filters.dateFrom, filters.dateTo,
+    filters.dateFrom, filters.dateTo, filters.pending,
   ].filter(Boolean).length;
 
   const clearFilters = () => setFilters(EMPTY);
@@ -54,6 +57,18 @@ export function useTransactionFilter(
     if (filters.cardId)   list = list.filter(i => i.cardId === filters.cardId);
     if (filters.category) list = list.filter(i => i.category === filters.category);
     if (filters.search)   list = list.filter(i => matchSearch(i.expenseName, filters.search));
+
+    if (filters.pending) {
+      list = list.filter(i => {
+        const orig = expenseMap.get(i.expenseId);
+        return needsConfirmation({
+          responsavel: orig?.responsavel,
+          category:    i.category,
+          // parcela de assinatura (sem compra por trás) não é "sem responsável"
+          isExpense:   !!orig,
+        });
+      });
+    }
 
     if (filters.dateFrom || filters.dateTo) {
       list = list.filter(i => {
@@ -75,6 +90,11 @@ export function useTransactionFilter(
 
     if (filters.category) list = list.filter(t => t.category === filters.category);
     if (filters.search)   list = list.filter(t => matchSearch(t.name, filters.search));
+    if (filters.pending)  list = list.filter(t => needsConfirmation({
+      responsavel: t.responsavel,
+      category:    t.category,
+      isExpense:   t.type === 'expense',
+    }));
     if (filters.dateFrom || filters.dateTo)
       list = list.filter(t => inDateRange(t.date, filters.dateFrom, filters.dateTo));
 
@@ -87,8 +107,32 @@ export function useTransactionFilter(
     let list = fixedExpenses;
     if (filters.category) list = list.filter(f => f.category === filters.category);
     if (filters.search)   list = list.filter(f => matchSearch(f.name, filters.search));
+    // Fixo não entra pela regra de "sem responsável" — só por status/categoria.
+    if (filters.pending)  list = list.filter(f => needsConfirmation({
+      responsavel: f.responsavel,
+      category:    f.category,
+    }));
     return list;
   }, [fixedExpenses, filters]);
+
+  // ── contador da fila "A confirmar" (independe dos outros filtros) ─────────
+  const pendingCount = useMemo(() => {
+    const installments = allInstallments.filter(i => {
+      const orig = expenseMap.get(i.expenseId);
+      return needsConfirmation({
+        responsavel: orig?.responsavel,
+        category:    i.category,
+        isExpense:   !!orig,
+      });
+    }).length;
+    const variables = varTxs.filter(t => needsConfirmation({
+      responsavel: t.responsavel, category: t.category, isExpense: t.type === 'expense',
+    })).length;
+    const fixed = fixedExpenses.filter(f => needsConfirmation({
+      responsavel: f.responsavel, category: f.category,
+    })).length;
+    return installments + variables + fixed;
+  }, [allInstallments, varTxs, fixedExpenses, expenseMap]);
 
   // ── categorias presentes (para o dropdown) ────────────────────────────────
   const availableCategories = useMemo(() => {
@@ -114,5 +158,6 @@ export function useTransactionFilter(
     filteredVarTxs,
     filteredFixed,
     availableCategories,
+    pendingCount,
   };
 }

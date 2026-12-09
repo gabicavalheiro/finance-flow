@@ -138,7 +138,7 @@ export default function Dashboard() {
   const {
     filters, setFilters, activeCount, clearFilters,
     filteredInstallments, filteredVarTxs, filteredFixed,
-    availableCategories,
+    availableCategories, pendingCount,
   } = useTransactionFilter(allInstallments, varTxs, fixedExpenses, expenses, cards);
 
   const visibleInstallments = useMemo(() =>
@@ -259,6 +259,7 @@ export default function Dashboard() {
               filters={filters} setFilters={setFilters}
               activeCount={activeCount} clearFilters={clearFilters}
               availableCategories={availableCategories} cards={cards}
+              pendingCount={pendingCount}
             />
             <button onClick={() => setBulkEditOpen(true)}
               className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium border border-border text-muted-foreground hover:text-foreground transition-all">
