@@ -50,7 +50,8 @@ export function SubCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
       className={cn(
-        'relative flex items-center gap-3 p-4 rounded-2xl border transition-all',
+        // flex-wrap: no celular a barra de ações cai pra própria linha
+        'relative flex flex-wrap items-center gap-3 p-4 rounded-2xl border transition-all',
         sub.active ? 'bg-card border-border' : 'bg-muted/30 border-border/50 opacity-60',
       )}
     >
@@ -65,7 +66,7 @@ export function SubCard({
       {/* Info */}
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2">
-          <p className={cn('text-sm font-semibold truncate', !sub.active && 'text-muted-foreground')}>
+          <p className={cn('text-sm font-semibold truncate min-w-0', !sub.active && 'text-muted-foreground')}>
             {sub.name}
           </p>
           <span className={cn(
@@ -135,8 +136,8 @@ export function SubCard({
         )}
       </div>
 
-      {/* Ações */}
-      <div className="flex items-center gap-1 shrink-0">
+      {/* Ações — linha própria no celular, junto do valor em telas maiores */}
+      <div className="flex items-center gap-1 shrink-0 w-full justify-end sm:w-auto sm:ml-auto">
         {sub.active && (
           <button
             onClick={() => onTogglePaid(sub)}
