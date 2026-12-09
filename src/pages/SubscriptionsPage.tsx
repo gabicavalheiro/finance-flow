@@ -5,7 +5,7 @@ import { Plus, Pencil, Trash2, Circle, Repeat2, ChevronDown, ChevronUp, Loader2,
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { formatCurrency, getCurrentMonth } from '@/lib/helpers';
-import { Subscription, getSubscriptions, deleteSubscription, toggleSubscriptionPaid, toggleSubscriptionActive, monthlyAmount } from '@/lib/subscriptions';
+import { Subscription, getSubscriptions, deleteSubscription, toggleSubscriptionPaid, toggleSubscriptionActive, monthlyAmount, resolveSubscriptionStatus } from '@/lib/subscriptions';
 import { fixedAmountForMonth } from '@/lib/fixedExpenses';
 import { computeInstallmentsForMonth, getVariableForMonth, deleteExpense, deleteFixedExpense, deleteVariableTransaction } from '@/lib/store';
 import { VariableTransaction, PAYMENT_METHOD_CONFIG, Expense, FixedExpense } from '@/lib/types';
@@ -33,6 +33,7 @@ export default function SubscriptionsPage() {
   const [toDelete,   setToDelete]   = useState<Subscription | null>(null);
   const [loadingId,  setLoadingId]  = useState<string | null>(null);
   const [showPaused, setShowPaused] = useState(false);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [variableTx, setVariableTx] = useState<VariableTransaction[]>([]);
 
   // Edição/remoção do lançamento raiz (a partir da lista "Identificados")
@@ -123,7 +124,21 @@ export default function SubscriptionsPage() {
   useEffect(() => { load(); }, [load]);
 
   const active = useMemo(() => subs.filter(s => s.active),  [subs]);
-  const paused = useMemo(() => subs.filter(s => !s.active), [subs]);
+  // Cancelada não é pausada: cada grupo tem seu próprio bloco recolhido.
+  const paused = useMemo(
+    () => subs.filter(s => !s.active && resolveSubscriptionStatus(s) !== 'cancelada'),
+    [subs],
+  );
+  const cancelled = useMemo(
+    () => subs.filter(s => resolveSubscriptionStatus(s) === 'cancelada'),
+    [subs],
+  );
+
+  // Blocos recolhidos das inativas — pausadas e canceladas com nomes próprios.
+  const inactiveGroups = [
+    { key: 'paused',    noun: 'pausada',   list: paused,    open: showPaused,    toggle: () => setShowPaused(v => !v) },
+    { key: 'cancelled', noun: 'cancelada', list: cancelled, open: showCancelled, toggle: () => setShowCancelled(v => !v) },
+  ].filter(group => group.list.length > 0);
 
   const totalMonthly = useMemo(
     () => active.reduce((sum, s) => sum + monthlyAmount(s), 0),
@@ -431,30 +446,30 @@ export default function SubscriptionsPage() {
         </div>
       )}
 
-      {/* Pausadas */}
-      {paused.length > 0 && (
-        <div className="mt-6">
+      {/* Inativas — pausadas e canceladas, cada uma com seu nome */}
+      {inactiveGroups.map(group => (
+        <div key={group.key} className="mt-6">
           <button
-            onClick={() => setShowPaused(v => !v)}
+            onClick={group.toggle}
             className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors mb-3"
           >
-            {showPaused ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            {paused.length} assinatura{paused.length > 1 ? 's' : ''} pausada{paused.length > 1 ? 's' : ''}
+            {group.open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {group.list.length} assinatura{group.list.length > 1 ? 's' : ''} {group.noun}{group.list.length > 1 ? 's' : ''}
           </button>
           <AnimatePresence>
-            {showPaused && (
+            {group.open && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: 'auto' }}
                 exit={{ opacity: 0, height: 0 }}
                 className="space-y-2.5 overflow-hidden"
               >
-                {renderCards(paused)}
+                {renderCards(group.list)}
               </motion.div>
             )}
           </AnimatePresence>
         </div>
-      )}
+      ))}
 
       {/* Form dialog */}
       <FormDialog
