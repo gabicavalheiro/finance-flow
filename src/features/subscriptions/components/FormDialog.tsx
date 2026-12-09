@@ -4,7 +4,7 @@ import { Loader2, CreditCard as CreditCardIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { generateId } from '@/lib/helpers';
-import { Subscription, SUBSCRIPTION_CATEGORIES, BillingCycle, addSubscription, updateSubscription } from '@/lib/subscriptions';
+import { Subscription, SUBSCRIPTION_CATEGORIES, BillingCycle, SubscriptionStatus, addSubscription, updateSubscription, resolveSubscriptionStatus, activeFromStatus, SUBSCRIPTION_STATUS_CONFIG, SUBSCRIPTION_STATUS_ORDER } from '@/lib/subscriptions';
 import { useFinanceData } from '@/contexts/FinanceDataContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +40,10 @@ export function FormDialog({ open, editing, prefill, onClose, onSaved }: FormDia
         url:          editing.url ?? '',
         notes:        editing.notes ?? '',
         cardId:       editing.cardId ?? '',
+        status:          resolveSubscriptionStatus(editing),
+        accessUntil:     editing.accessUntil ?? '',
+        cancelDate:      editing.cancelDate ?? '',
+        variableAverage: editing.variableAverage ?? 0,
       } : { ...EMPTY_FORM, ...prefill });
     }
   }, [open, editing, prefill]);
@@ -54,6 +58,7 @@ export function FormDialog({ open, editing, prefill, onClose, onSaved }: FormDia
     if (form.amount <= 0)  { toast.error('Valor deve ser maior que zero'); return; }
     setSaving(true);
     try {
+      const cancelled = form.status === 'cancelada';
       const sub: Subscription = {
         id:           editing?.id ?? generateId(),
         name:         form.name.trim(),
@@ -61,7 +66,13 @@ export function FormDialog({ open, editing, prefill, onClose, onSaved }: FormDia
         billingCycle: form.billingCycle,
         billingDay:   form.billingDay,
         category:     form.category,
-        active:       editing?.active ?? true,
+        // `active` é derivado do status pra não dessincronizar telas antigas.
+        active:       activeFromStatus(form.status),
+        status:       form.status,
+        // Datas de acesso/cancelamento só fazem sentido em "Cancelada".
+        accessUntil:  cancelled ? (form.accessUntil || undefined) : undefined,
+        cancelDate:   cancelled ? (form.cancelDate  || undefined) : undefined,
+        variableAverage: form.variableAverage > 0 ? form.variableAverage : undefined,
         paidMonths:   editing?.paidMonths ?? [],
         cardId:       form.cardId || undefined,
         icon:         form.icon  || undefined,
@@ -143,6 +154,63 @@ export function FormDialog({ open, editing, prefill, onClose, onSaved }: FormDia
               className="bg-secondary border-border rounded-xl h-11"
             />
           </div>
+
+          {/* Consumo extra (variável) — separado da mensalidade */}
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Consumo extra médio/mês (opcional)</Label>
+            <CurrencyInput
+              value={form.variableAverage > 0 ? String(form.variableAverage) : ''}
+              onChange={raw => setField('variableAverage', raw ? parseFloat(raw) : 0)}
+              className="bg-secondary border-border rounded-xl h-11"
+            />
+            <p className="text-[10px] text-muted-foreground">
+              Cobrança por uso (ex: créditos de IA). Fica separada da mensalidade.
+            </p>
+          </div>
+
+          {/* Status */}
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">Status</Label>
+            <Select
+              value={form.status}
+              onValueChange={v => setField('status', v as SubscriptionStatus)}
+            >
+              <SelectTrigger className="bg-secondary border-border rounded-xl h-11">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SUBSCRIPTION_STATUS_ORDER.map(st => (
+                  <SelectItem key={st} value={st}>
+                    {SUBSCRIPTION_STATUS_CONFIG[st].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Datas — só para assinatura cancelada */}
+          {form.status === 'cancelada' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Acesso até</Label>
+                <Input
+                  type="date"
+                  value={form.accessUntil}
+                  onChange={e => setField('accessUntil', e.target.value)}
+                  className="bg-secondary border-border rounded-xl h-11"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs text-muted-foreground">Cancelada em</Label>
+                <Input
+                  type="date"
+                  value={form.cancelDate}
+                  onChange={e => setField('cancelDate', e.target.value)}
+                  className="bg-secondary border-border rounded-xl h-11"
+                />
+              </div>
+            </div>
+          )}
 
           {/* Ciclo + Dia */}
           <div className="grid grid-cols-2 gap-3">

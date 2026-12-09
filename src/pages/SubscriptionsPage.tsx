@@ -237,7 +237,8 @@ export default function SubscriptionsPage() {
     try {
       const newActive = !sub.active;
       await toggleSubscriptionActive(sub.id, newActive);
-      setSubs(prev => prev.map(s => s.id === sub.id ? { ...s, active: newActive } : s));
+      const newStatus = newActive ? 'ativa' : 'pausada';
+      setSubs(prev => prev.map(s => s.id === sub.id ? { ...s, active: newActive, status: newStatus } : s));
       toast.success(newActive ? `${sub.name} reativada` : `${sub.name} pausada`);
     } catch {
       toast.error('Erro ao atualizar');

@@ -137,7 +137,10 @@ export async function toggleSubscriptionActive(
   id: string,
   active: boolean,
 ): Promise<void> {
-  await updateDoc(userDoc('subscriptions', id), { active });
+  // Também grava o status: um `status` antigo venceria o `active` em
+  // `resolveSubscriptionStatus` e a assinatura pausada voltaria a cobrar.
+  const status: SubscriptionStatus = active ? 'ativa' : 'pausada';
+  await updateDoc(userDoc('subscriptions', id), { active, status });
 }
 
 /** Troca o status granular e mantém o `active` legado em sincronia (mesmo

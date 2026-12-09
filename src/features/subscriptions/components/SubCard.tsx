@@ -4,8 +4,22 @@ import { Pencil, Trash2, CheckCircle2, Circle, Pause, Play, ExternalLink, Loader
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/lib/helpers';
 import { safeHttpUrl } from '@/lib/safeUrl';
-import { Subscription, SUBSCRIPTION_CATEGORIES, monthlyAmount } from '@/lib/subscriptions';
+import { Subscription, SubscriptionStatus, SUBSCRIPTION_CATEGORIES, monthlyAmount, resolveSubscriptionStatus, SUBSCRIPTION_STATUS_CONFIG } from '@/lib/subscriptions';
 import { CYCLE_LABELS } from '@/features/subscriptions/constants';
+
+/** Cor do selo de status — mantém o vocabulário visual dos cartões. */
+const STATUS_BADGE: Record<SubscriptionStatus, string> = {
+  ativa:     'bg-emerald-500/15 text-emerald-400',
+  trial:     'bg-sky-500/15 text-sky-400',
+  pausada:   'bg-muted text-muted-foreground',
+  cancelada: 'bg-rose-500/15 text-rose-400',
+};
+
+/** 'YYYY-MM-DD' → 'DD/MM/YYYY' (só o que a tela mostra). */
+function formatDay(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split('-');
+  return d && m && y ? `${d}/${m}/${y}` : iso;
+}
 
 export interface SubCardProps {
   sub:            Subscription;
@@ -26,6 +40,8 @@ export function SubCard({
   const isLoading = loadingId === sub.id;
   const monthly   = monthlyAmount(sub);
   const catInfo   = SUBSCRIPTION_CATEGORIES.find(c => c.value === sub.category);
+  const status    = resolveSubscriptionStatus(sub);
+  const extra     = sub.variableAverage ?? 0;
 
   return (
     <motion.div
@@ -52,11 +68,12 @@ export function SubCard({
           <p className={cn('text-sm font-semibold truncate', !sub.active && 'text-muted-foreground')}>
             {sub.name}
           </p>
-          {!sub.active && (
-            <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground bg-muted px-1.5 py-0.5 rounded-full shrink-0">
-              Pausada
-            </span>
-          )}
+          <span className={cn(
+            'text-[9px] font-bold uppercase tracking-widest px-1.5 py-0.5 rounded-full shrink-0',
+            STATUS_BADGE[status],
+          )}>
+            {SUBSCRIPTION_STATUS_CONFIG[status].label}
+          </span>
         </div>
         <div className="flex items-center gap-2 mt-0.5 flex-wrap">
           <span className="text-xs text-muted-foreground">
@@ -66,6 +83,14 @@ export function SubCard({
           <span className="text-xs text-muted-foreground">
             Dia {sub.billingDay} · {CYCLE_LABELS[sub.billingCycle]}
           </span>
+          {status === 'cancelada' && sub.accessUntil && (
+            <React.Fragment>
+              <span className="text-muted-foreground/40 text-xs">·</span>
+              <span className="text-xs text-rose-400/80">
+                acesso até {formatDay(sub.accessUntil)}
+              </span>
+            </React.Fragment>
+          )}
           {cardName && (
             <React.Fragment>
               <span className="text-muted-foreground/40 text-xs">·</span>
@@ -101,6 +126,12 @@ export function SubCard({
         </p>
         {sub.billingCycle === 'annual' && (
           <p className="text-[10px] text-muted-foreground">{formatCurrency(sub.amount)}/ano</p>
+        )}
+        {/* Consumo extra fica FORA da mensalidade — nunca somado aqui. */}
+        {extra > 0 && (
+          <p className="text-[10px] text-muted-foreground tabular-nums">
+            + {formatCurrency(extra)} extra/mês
+          </p>
         )}
       </div>
 
