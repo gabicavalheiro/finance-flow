@@ -123,7 +123,7 @@ export default function Dashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [month, cards, expenses, fixedExpenses, incomes, subscriptions, varTxs, invoices, customCategories]);
   const {
-    allInstallments, installmentsByCard,
+    allInstallments, cardMap, installmentsByCard,
     totalIncome, totalExpense, balance,
     toReceive, committedAmount, freeToSpend, expenseRatio, pieData, txCount,
   } = summary;
