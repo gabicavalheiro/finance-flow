@@ -4,7 +4,7 @@ vi.mock('@/lib/firebase', () => ({ auth: { currentUser: null, onAuthStateChanged
 
 import type { CreditCard, Expense, FixedExpense, FixedIncome, VariableTransaction } from '@/lib/types';
 import type { Subscription } from '@/lib/subscriptions';
-import { computeMonthSummary, buildPieData, type MonthSummaryInput } from '../calculations';
+import { computeMonthSummary, buildPieData, nextDueDate, type MonthSummaryInput } from '../calculations';
 
 const card: CreditCard = {
   id: 'c1', name: 'Nubank', brand: 'mastercard', lastDigits: '1234',
@@ -121,5 +121,54 @@ describe('buildPieData', () => {
     const slices = buildPieData([], [fixed({ amount: 300 })], [vtx({ amount: 50 }), vtx({ id: 'v2', category: 'home', amount: 100 })]);
     expect(slices[0]).toEqual({ name: 'Casa', value: 400 });
     expect(slices[1]).toEqual({ name: 'Alimentação', value: 50 });
+  });
+});
+
+describe('nextDueDate', () => {
+  it('usa o vencimento do cartão e o que falta pagar da fatura', () => {
+    const due = nextDueDate({
+      month: '2026-10', cards: [card], fixedExpenses: [],
+      invoices: [{ cardId: 'c1', month: '2026-10', actualAmount: 500, paidAmount: 200 }],
+    });
+    expect(due).toEqual({ date: '2026-10-17', label: 'Fatura Nubank', amount: 300 });
+  });
+
+  it('cai no valor calculado quando a fatura não foi informada', () => {
+    const due = nextDueDate({
+      month: '2026-10', cards: [card], fixedExpenses: [], invoices: [],
+      installmentsByCard: new Map([['c1', 100]]),
+    });
+    expect(due?.date).toBe('2026-10-17');
+    expect(due?.amount).toBe(100);
+  });
+
+  it('escolhe o vencimento mais próximo e ignora fixo já pago', () => {
+    const due = nextDueDate({
+      month: '2026-10', cards: [card],
+      fixedExpenses: [
+        fixed({ id: 'f1', name: 'Aluguel', paidMonths: ['2026-10'] }),
+        fixed({ id: 'f2', name: 'Internet', amount: 100 }),
+      ],
+      invoices: [{ cardId: 'c1', month: '2026-10', actualAmount: 500, paidAmount: 0 }],
+    });
+    expect(due?.label).toBe('Internet');
+    expect(due?.date).toBe('2026-10-01');
+  });
+
+  it('null quando fatura e fixos do mês já estão pagos', () => {
+    expect(nextDueDate({
+      month: '2026-10', cards: [card],
+      fixedExpenses: [fixed({ paidMonths: ['2026-10'] })],
+      invoices: [{ cardId: 'c1', month: '2026-10', actualAmount: 500, paidAmount: 500 }],
+    })).toBeNull();
+  });
+
+  it('limita o dia ao tamanho do mês', () => {
+    const due = nextDueDate({
+      month: '2027-02', cards: [{ ...card, dueDay: 31 }], fixedExpenses: [],
+      // paidAmount 0 explícito = fatura informada e ainda não paga
+      invoices: [{ cardId: 'c1', month: '2027-02', actualAmount: 100, paidAmount: 0 }],
+    });
+    expect(due?.date).toBe('2027-02-28');
   });
 });

@@ -133,3 +133,61 @@ export function computeMonthSummary(inp: MonthSummaryInput) {
     txCount, daysInMonth, daysElapsed, avgDaily, expenseRatio, pieData,
   };
 }
+
+// ─── Próximo vencimento ──────────────────────────────────────────────────────
+
+export interface NextDue {
+  /** 'YYYY-MM-DD' */
+  date: string;
+  label: string;
+  amount: number;
+}
+
+/** Dia limitado ao tamanho do mês (vencimento dia 31 em fevereiro → 28/29). */
+function isoDateInMonth(ym: string, day: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  return `${ym}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+
+/**
+ * Próximo vencimento do mês exibido, com os dados que a tela inicial já tem
+ * carregado: fatura de cada cartão (pelo `dueDay`) e gastos fixos (dia 1, mesma
+ * regra do relatório de fluxo). Ignora o que já está pago e o que está zerado.
+ * Devolve `null` quando não há nada em aberto no mês.
+ */
+export function nextDueDate(inp: {
+  month:          string;
+  cards:          CreditCard[];
+  invoices:      CardInvoice[];
+  fixedExpenses:  FixedExpense[];
+  /** Valor calculado por cartão — usado quando a fatura não foi informada. */
+  installmentsByCard?: Map<string, number>;
+}): NextDue | null {
+  const { month, cards, invoices, fixedExpenses } = inp;
+  const invoiceMap = new Map(invoices.map(inv => [inv.cardId, inv]));
+  const candidates: NextDue[] = [];
+
+  for (const card of cards) {
+    const inv = invoiceMap.get(card.id);
+    const total = inv && inv.actualAmount > 0
+      ? inv.actualAmount
+      : (inp.installmentsByCard?.get(card.id) ?? 0);
+    if (total <= 0) continue;
+    const remaining = total - (inv ? invoicePaidAmount(inv) : 0);
+    if (remaining <= 0) continue;
+    candidates.push({
+      date:   isoDateInMonth(month, card.dueDay),
+      label:  `Fatura ${card.name}`,
+      amount: Math.round(remaining * 100) / 100,
+    });
+  }
+
+  for (const f of fixedExpenses) {
+    if (f.amount <= 0 || f.paidMonths?.includes(month)) continue;
+    candidates.push({ date: `${month}-01`, label: f.name, amount: f.amount });
+  }
+
+  if (candidates.length === 0) return null;
+  return candidates.sort((a, b) => a.date.localeCompare(b.date))[0];
+}

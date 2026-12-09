@@ -1,7 +1,7 @@
 // src/pages/Index.tsx
 import { useState, useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Pencil, Wallet, Scale, CreditCard as CreditCardIcon, ChartNoAxesCombined, Eye, EyeOff, ArrowUpRight, ArrowDownRight, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { Pencil, Wallet, Scale, CreditCard as CreditCardIcon, ChartNoAxesCombined, Eye, EyeOff, ArrowUpRight, ArrowDownRight, PanelRightClose, PanelRightOpen, CalendarClock } from 'lucide-react';
 import MonthSelector from '@/components/MonthSelector';
 import EditExpenseDialog from '@/components/EditExpenseDialog';
 import EditVariableDialog from '@/components/EditVariableDialog';
@@ -34,7 +34,7 @@ import BalanceBreakdownSheet from '@/components/BalanceBreakdownSheet';
 import { LoadingState, EmptyState } from '@/components/states/StateViews';
 import { TransactionRow } from '@/features/dashboard/components/TransactionRow';
 import { CategoryBreakdown } from '@/features/dashboard/components/CategoryBreakdown';
-import { computeMonthSummary } from '@/features/dashboard/calculations';
+import { computeMonthSummary, nextDueDate } from '@/features/dashboard/calculations';
 import { METHOD_ICONS } from '@/features/dashboard/constants';
 import { SectionDivider } from '@/features/dashboard/components/SectionDivider';
 import { SummaryCard } from '@/features/dashboard/components/SummaryCard';
@@ -120,7 +120,7 @@ export default function Dashboard() {
     allInstallments, cardMap, invoiceMap, installmentsByCard,
     totalCardSpent, totalCardCalculated, totalLimit,
     totalVarInc, totalVarExp, totalIncome, totalSubsNoCard, totalExpense, balance,
-    paidExpense, receivedIncome, pendingExpense, toReceive,
+    paidExpense, receivedIncome, pendingExpense, toReceive, committedAmount, freeToSpend,
     txCount, daysInMonth, daysElapsed, avgDaily, expenseRatio, pieData,
   } = useMemo(() => computeMonthSummary({
     month, cards, expenses, fixedExpenses, incomes, subscriptions, varTxs, invoices,
@@ -129,6 +129,12 @@ export default function Dashboard() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [month, cards, expenses, fixedExpenses, incomes, subscriptions, varTxs, invoices, customCategories]);
   const getExpenseById = (id: string) => expenses.find(e => e.id === id);
+
+  // Próximo vencimento em aberto no mês — faturas e fixos já carregados.
+  const nextDue = useMemo(
+    () => nextDueDate({ month, cards, invoices, fixedExpenses, installmentsByCard }),
+    [month, cards, invoices, fixedExpenses, installmentsByCard],
+  );
 
   const [y, m] = month.split('-');
   const monthLabel = new Date(parseInt(y), parseInt(m) - 1)
@@ -168,11 +174,11 @@ export default function Dashboard() {
   // ── Seções da tela inicial (a ordem e o que aparece vêm de Configurações) ──
   const sectionNodes: Record<HomeSectionId, ReactNode> = {
     summary: (
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        {/* Saldo */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {/* Livre no mês */}
         <SummaryCard
-          label="Saldo do mês"
-          value={balance}
+          label="Livre no mês"
+          value={freeToSpend}
           sub={`${Math.round(expenseRatio)}% da renda comprometida`}
           icon={<Scale size={16} />}
           tone="primary"
@@ -181,10 +187,10 @@ export default function Dashboard() {
           hidden={hidden}
         />
 
-        {/* Pendente a pagar */}
+        {/* Comprometido */}
         <SummaryCard
-          label="Pendente a pagar"
-          value={pendingExpense}
+          label="Comprometido"
+          value={committedAmount}
           sub={`de ${formatCurrency(totalExpense)} em gastos`}
           icon={<ArrowDownRight size={16} />}
           tone="danger"
@@ -202,6 +208,19 @@ export default function Dashboard() {
           delay={0.14}
           hidden={hidden}
         />
+
+        {/* Próximo vencimento */}
+        {nextDue && (
+          <SummaryCard
+            label="Próximo vencimento"
+            value={nextDue.amount}
+            sub={`${nextDue.date.split('-').reverse().slice(0, 2).join('/')} · ${nextDue.label}`}
+            icon={<CalendarClock size={16} />}
+            tone="danger"
+            delay={0.21}
+            hidden={hidden}
+          />
+        )}
       </div>
     ),
     cards: cards.length > 0 ? (
