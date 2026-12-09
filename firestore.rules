@@ -24,14 +24,14 @@ service cloud.firestore {
     match /users/{userId}/{collectionName}/{docId} {
       allow read, delete: if isOwner(userId) && collectionName in [
         'cards', 'expenses', 'fixedExpenses', 'fixedIncomes', 'variableTransactions',
-        'cardInvoices', 'budgets', 'goals', 'investments', 'loans', 'subscriptions',
-        'customCategories', 'mlTransactions', 'mlExamples', 'settings'
+        'cardInvoices', 'budgets', 'envelopes', 'goals', 'investments', 'loans', 'subscriptions',
+        'customCategories', 'categoryOverrides', 'mlTransactions', 'mlExamples', 'settings'
       ];
       allow create, update: if isOwner(userId)
         && collectionName in [
           'cards', 'expenses', 'fixedExpenses', 'fixedIncomes', 'variableTransactions',
-          'cardInvoices', 'budgets', 'goals', 'investments', 'loans', 'subscriptions',
-          'customCategories', 'mlTransactions', 'mlExamples', 'settings'
+          'cardInvoices', 'budgets', 'envelopes', 'goals', 'investments', 'loans', 'subscriptions',
+          'customCategories', 'categoryOverrides', 'mlTransactions', 'mlExamples', 'settings'
         ]
         && docId.size() <= 200
         && validPayload();

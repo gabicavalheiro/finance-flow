@@ -27,26 +27,44 @@ export default function CategorySelect({ type, value, onChange, className }: Pro
   const containerRef = useRef<HTMLDivElement>(null);
   const selectedRef  = useRef<HTMLButtonElement>(null);
 
-  const { customCategories, reload } = useCustomCategories();
+  const { customCategories, categoryOverrides, reload } = useCustomCategories();
 
+  // Arquivadas somem do seletor de novo lançamento (mas resolveCategoryInfo
+  // continua resolvendo elas normalmente pros lançamentos antigos).
   const customCats = customCategories.filter(
-    c => c.categoryType === 'both' || c.categoryType === type
+    c => (c.categoryType === 'both' || c.categoryType === type) && !c.archived
   );
 
   const standardEntries = type === 'expense'
     ? Object.entries(CATEGORY_CONFIG)        as [string, { label: string; color: string }][]
     : Object.entries(INCOME_CATEGORY_CONFIG) as [string, { label: string; color: string }][];
 
-  const standardItems = standardEntries.map(([id, cfg]) => ({
-    id, label: cfg.label, color: cfg.color, isCustom: false,
-  }));
+  const standardItems = standardEntries
+    .filter(([id]) => !categoryOverrides[id]?.archived)
+    .map(([id, cfg]) => ({
+      id, label: categoryOverrides[id]?.label ?? cfg.label, color: cfg.color, isCustom: false,
+    }));
 
   const customItems = customCats.map(c => ({
     id: c.id, label: c.label, color: c.color, isCustom: true,
   }));
 
-  const allStandard = standardItems;
-  const allCustom   = customItems;
+  // Se o valor atual é uma categoria arquivada, mantém ela na lista (só não
+  // aparece pra quem está escolhendo uma categoria nova do zero).
+  const selectedArchivedStandard = standardEntries.find(
+    ([id]) => id === value && categoryOverrides[id]?.archived,
+  );
+  const selectedArchivedCustom = customCategories.find(c => c.id === value && c.archived);
+
+  const allStandard = selectedArchivedStandard && !standardItems.some(i => i.id === value)
+    ? [...standardItems, {
+        id: value, label: categoryOverrides[value]?.label ?? selectedArchivedStandard[1].label,
+        color: selectedArchivedStandard[1].color, isCustom: false,
+      }]
+    : standardItems;
+  const allCustom = selectedArchivedCustom && !customItems.some(i => i.id === value)
+    ? [...customItems, { id: selectedArchivedCustom.id, label: selectedArchivedCustom.label, color: selectedArchivedCustom.color, isCustom: true }]
+    : customItems;
 
   const selectedInfo = resolveCategoryInfo(value);
 
@@ -260,4 +278,4 @@ export default function CategorySelect({ type, value, onChange, className }: Pro
       />
     </>
   );
-}
+}

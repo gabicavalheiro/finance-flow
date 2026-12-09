@@ -36,6 +36,19 @@ describe('buildCategoryList', () => {
     expect(items.find(i => i.id === 'custom_a')?.origin).toBe('custom');
     expect(items.find(i => i.id === 'food')?.origin).toBe('standard');
   });
+
+  it('aplica override de rótulo/arquivada numa categoria padrão', () => {
+    const items = buildCategoryList([], undefined, { food: { id: 'food', label: 'Mercado', archived: true } });
+    const food = items.find(i => i.id === 'food');
+    expect(food).toMatchObject({ label: 'Mercado', archived: true, origin: 'standard' });
+    // outra categoria padrão sem override não é afetada
+    expect(items.find(i => i.id === 'transport')).toMatchObject({ label: 'Transporte', archived: false });
+  });
+
+  it('marca categoria personalizada arquivada', () => {
+    const items = buildCategoryList([{ ...custom('custom_a', 'Pet'), archived: true }]);
+    expect(items.find(i => i.id === 'custom_a')).toMatchObject({ archived: true });
+  });
 });
 
 describe('planMerge', () => {

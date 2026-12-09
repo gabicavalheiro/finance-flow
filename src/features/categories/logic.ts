@@ -15,6 +15,7 @@ import {
   type Expense, type FixedExpense, type FixedIncome, type VariableTransaction,
 } from '@/lib/types';
 import type { CustomCategory } from '@/lib/customCategories';
+import type { CategoryOverride } from '@/lib/categoryOverrides';
 import type { Budget } from '@/lib/budgets';
 
 export type CategoryKind  = 'expense' | 'income';
@@ -28,6 +29,9 @@ export interface CategoryItem {
   color: string;
   scope: CategoryScope;
   origin: CategoryOrigin;
+  /** true = arquivada (some dos seletores de novo lançamento, mas segue
+   *  resolvendo nos lançamentos antigos). Órfã nunca é "arquivada" de fato. */
+  archived: boolean;
 }
 
 /** Coleções do Firestore que guardam a chave da categoria no campo `category`. */
@@ -64,16 +68,23 @@ const ORPHAN_COLOR = '240 5% 55%';
 // ─── Lista de categorias ─────────────────────────────────────────────────────
 
 /** Padrões + personalizadas + ids sem cadastro encontrados nos dados. */
-export function buildCategoryList(customs: CustomCategory[], data?: CategoryData): CategoryItem[] {
+export function buildCategoryList(
+  customs: CustomCategory[],
+  data?: CategoryData,
+  overrides: Record<string, CategoryOverride> = {},
+): CategoryItem[] {
   const items: CategoryItem[] = [
     ...Object.entries(CATEGORY_CONFIG).map(([id, c]) => ({
-      id, label: c.label, icon: c.icon, color: c.color, scope: 'expense' as const, origin: 'standard' as const,
+      id, label: overrides[id]?.label ?? c.label, icon: c.icon, color: c.color,
+      scope: 'expense' as const, origin: 'standard' as const, archived: overrides[id]?.archived === true,
     })),
     ...Object.entries(INCOME_CATEGORY_CONFIG).map(([id, c]) => ({
-      id, label: c.label, icon: c.icon, color: c.color, scope: 'income' as const, origin: 'standard' as const,
+      id, label: overrides[id]?.label ?? c.label, icon: c.icon, color: c.color,
+      scope: 'income' as const, origin: 'standard' as const, archived: overrides[id]?.archived === true,
     })),
     ...customs.map(c => ({
       id: c.id, label: c.label, icon: c.icon, color: c.color, scope: c.categoryType, origin: 'custom' as const,
+      archived: c.archived === true,
     })),
   ];
 
@@ -90,6 +101,7 @@ export function buildCategoryList(customs: CustomCategory[], data?: CategoryData
       color: ORPHAN_COLOR,
       scope: u.usedAs.expense && u.usedAs.income ? 'both' : u.usedAs.income ? 'income' : 'expense',
       origin: 'orphan',
+      archived: false,
     });
   });
   return items;

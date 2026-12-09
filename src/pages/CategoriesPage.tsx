@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Shapes, Plus, Search, Pencil, Trash2, Merge, Sparkles, X, AlertTriangle, CheckSquare,
+  Archive, ArchiveRestore,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,7 @@ import CreateCategoryDialog from '@/components/CreateCategoryDialog';
 import { useCustomCategories } from '@/contexts/CustomCategoryContext';
 import { useFinanceData } from '@/contexts/FinanceDataContext';
 import { deleteCustomCategory, type CustomCategory } from '@/lib/customCategories';
-import { loadCategoryData } from '@/lib/categoryAdmin';
+import { loadCategoryData, renameStandardCategory, setCategoryArchived } from '@/lib/categoryAdmin';
 import { formatCurrency } from '@/lib/helpers';
 import { cn } from '@/lib/utils';
 import {
@@ -37,7 +38,7 @@ function readDismissed(): Set<string> {
 }
 
 export default function CategoriesPage() {
-  const { customCategories, reload } = useCustomCategories();
+  const { customCategories, categoryOverrides, reload } = useCustomCategories();
   const { hardRefresh } = useFinanceData();
 
   const [data, setData]         = useState<CategoryData | null>(null);
@@ -51,6 +52,9 @@ export default function CategoriesPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<CategoryItem | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(readDismissed);
+  const [renaming, setRenaming] = useState<CategoryItem | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [archiving, setArchiving] = useState(false);
 
   const load = useCallback(async () => {
     setError(false);
@@ -65,7 +69,10 @@ export default function CategoriesPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const items = useMemo(() => buildCategoryList(customCategories, data ?? undefined), [customCategories, data]);
+  const items = useMemo(
+    () => buildCategoryList(customCategories, data ?? undefined, categoryOverrides),
+    [customCategories, data, categoryOverrides],
+  );
   const usage = useMemo(() => (data ? computeUsage(data) : new Map()), [data]);
 
   const visible = useMemo(() => {
@@ -94,6 +101,35 @@ export default function CategoriesPage() {
     setSelecting(false);
     await load();
     hardRefresh();
+  };
+
+  const startRename = (item: CategoryItem) => { setRenameValue(item.label); setRenaming(item); };
+
+  const saveRename = async () => {
+    if (!renaming) return;
+    const label = renameValue.trim();
+    if (!label) { toast.error('Digite um nome'); return; }
+    try {
+      await renameStandardCategory(renaming.id, label);
+      setRenaming(null);
+      await reload();
+      toast.success('Categoria renomeada');
+    } catch {
+      toast.error('Erro ao renomear');
+    }
+  };
+
+  const toggleArchive = async (item: CategoryItem) => {
+    setArchiving(true);
+    try {
+      await setCategoryArchived(item.id, !item.archived, item.origin === 'custom');
+      await reload();
+      toast.success(item.archived ? 'Categoria desarquivada' : 'Categoria arquivada — some do seletor de novo lançamento');
+    } catch {
+      toast.error('Erro ao arquivar');
+    } finally {
+      setArchiving(false);
+    }
   };
 
   const dismiss = (ids: string[]) => {
@@ -145,10 +181,11 @@ export default function CategoriesPage() {
             aria-label={`Selecionar ${item.label}`} />
         )}
         <CategoryIcon category={item.id} size={15} />
-        <div className="flex-1 min-w-0">
+        <div className={cn('flex-1 min-w-0', item.archived && 'opacity-50')}>
           <p className={cn('text-sm font-medium truncate', item.origin === 'orphan' && 'italic')}>
             {item.label}
             {item.scope === 'both' && <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">gastos e ganhos</span>}
+            {item.archived && <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">arquivada</span>}
           </p>
           <p className="text-[11px] text-muted-foreground">
             {u.count === 0 ? 'Sem lançamentos' : `${u.count} ${u.count === 1 ? 'lançamento' : 'lançamentos'}`}
@@ -162,6 +199,19 @@ export default function CategoriesPage() {
               <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Editar ${item.label}`}
                 onClick={() => setEditing(custom)}>
                 <Pencil size={14} />
+              </Button>
+            )}
+            {item.origin === 'standard' && (
+              <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Renomear ${item.label}`}
+                onClick={() => startRename(item)}>
+                <Pencil size={14} />
+              </Button>
+            )}
+            {item.origin !== 'orphan' && (
+              <Button variant="ghost" size="icon" className="h-8 w-8" disabled={archiving}
+                aria-label={item.archived ? `Desarquivar ${item.label}` : `Arquivar ${item.label}`}
+                onClick={() => toggleArchive(item)}>
+                {item.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
               </Button>
             )}
             {(u.count > 0 || u.budget !== null || item.origin === 'custom') && (
@@ -282,7 +332,7 @@ export default function CategoriesPage() {
 
             <Section title="Categorias excluídas com lançamentos" list={orphans} />
             <Section title="Suas categorias" list={customs} />
-            <Section title="Padrão do app" hint="Não podem ser excluídas, mas podem ser unificadas em outra." list={standard} />
+            <Section title="Padrão do app" hint="Não podem ser excluídas, mas podem ser renomeadas, arquivadas ou unificadas em outra." list={standard} />
 
             {visible.length === 0 && (
               <p className="text-center text-sm text-muted-foreground py-10">Nenhuma categoria encontrada</p>
@@ -325,6 +375,28 @@ export default function CategoriesPage() {
         onClose={() => { setCreateOpen(false); setEditing(null); }}
         onCreated={async () => { await reload(); }}
       />
+
+      <AlertDialog open={!!renaming} onOpenChange={v => !v && setRenaming(null)}>
+        <AlertDialogContent className="bg-card border-border rounded-2xl max-w-xs">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Renomear "{renaming?.label}"</AlertDialogTitle>
+            <AlertDialogDescription>
+              Só o nome muda — lançamentos antigos continuam na mesma categoria.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Input
+            autoFocus
+            value={renameValue}
+            onChange={e => setRenameValue(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && saveRename()}
+            placeholder="Novo nome"
+          />
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <Button onClick={saveRename}>Salvar</Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!confirmDelete} onOpenChange={v => !v && setConfirmDelete(null)}>
         <AlertDialogContent className="bg-card border-border rounded-2xl max-w-xs">

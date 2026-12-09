@@ -19,6 +19,7 @@ import { auth } from './firebase';
 import { userCol, userDoc } from './firestorePaths';
 import { queryCache } from './queryCache';
 import { clearCustomCategoryCache } from './customCategories';
+import { clearCategoryOverrideCache } from './categoryOverrides';
 import { addMonths, getInvoiceMonth } from './helpers';
 import {
   CreditCard, CardStatus, Expense, FixedExpense, FixedIncome,
@@ -32,6 +33,7 @@ auth.onAuthStateChanged((user) => {
   if (!user) {
     queryCache.invalidateAll();
     clearCustomCategoryCache();
+    clearCategoryOverrideCache();
   }
 });
 

@@ -15,6 +15,7 @@ import { db } from './firebase';
 import { userCol, userDoc } from './firestorePaths';
 import { queryCache } from './queryCache';
 import { clearCustomCategoryCache, type CustomCategory } from './customCategories';
+import { saveCategoryOverride, clearCategoryOverrideCache } from './categoryOverrides';
 import { getExpenses, getFixedExpenses, getIncomes, getVariableTransactions } from './store';
 import { getBudgets } from './budgets';
 import type { CategoryData, MergePlan } from '@/features/categories/logic';
@@ -37,6 +38,28 @@ function invalidateFinanceCaches(): void {
   queryCache.invalidate('variable:*');
   queryCache.invalidate('variable_all');
   clearCustomCategoryCache();
+  clearCategoryOverrideCache();
+}
+
+/** Renomeia uma categoria PADRÃO (ex.: 'food' → 'Mercado'). Categoria
+ *  personalizada se edita por updateCustomCategory. */
+export async function renameStandardCategory(id: string, label: string): Promise<void> {
+  await saveCategoryOverride(id, { label });
+}
+
+/** Arquiva/desarquiva uma categoria padrão ou personalizada — ela some dos
+ *  seletores de novo lançamento, mas segue resolvendo nos lançamentos antigos. */
+export async function setCategoryArchived(
+  id: string,
+  archived: boolean,
+  isCustom: boolean,
+): Promise<void> {
+  if (isCustom) {
+    await setDoc(userDoc('customCategories', id), { archived }, { merge: true });
+    clearCustomCategoryCache();
+  } else {
+    await saveCategoryOverride(id, { archived });
+  }
 }
 
 /** Tudo o que referencia categorias, lido direto do banco (sem cache), para contar e unificar. */

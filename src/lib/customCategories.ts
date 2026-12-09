@@ -10,6 +10,7 @@ import { getDocs, setDoc, deleteDoc, orderBy, query, serverTimestamp } from 'fir
 import { auth } from './firebase';
 import { userCol, userDoc } from './firestorePaths';
 import { CATEGORY_CONFIG, INCOME_CATEGORY_CONFIG, ExpenseCategory } from '@/lib/types';
+import { findCategoryOverride } from './categoryOverrides';
 
 export interface CustomCategory {
   id: string;
@@ -17,6 +18,9 @@ export interface CustomCategory {
   icon: string;
   color: string;
   categoryType: 'expense' | 'income' | 'both';
+  /** true = arquivada: some dos seletores de novo lançamento, mas lançamentos
+   *  antigos continuam resolvendo normalmente (histórico preservado). */
+  archived?: boolean;
 }
 
 // Cache em memória — populado async, usado sync em resolveCategoryInfo
@@ -89,14 +93,28 @@ export function resolveCategoryInfo(key: string): {
   color: string;
   icon?: string;
 } {
+  // Categoria padrão renomeada pelo usuário (lib/categoryOverrides.ts) — o rótulo
+  // override vale, mas cor/ícone continuam os do app (não dá pra mudar os fixos).
+  const override = findCategoryOverride(key);
+
   const expense = CATEGORY_CONFIG[key as ExpenseCategory];
-  if (expense) return { label: expense.label, color: expense.color, icon: expense.icon };
+  if (expense) return { label: override?.label ?? expense.label, color: expense.color, icon: expense.icon };
 
   const income = INCOME_CATEGORY_CONFIG[key as keyof typeof INCOME_CATEGORY_CONFIG];
-  if (income) return { label: income.label, color: income.color, icon: income.icon };
+  if (income) return { label: override?.label ?? income.label, color: income.color, icon: income.icon };
 
   const custom = findCustomCategory(key);
   if (custom) return { label: custom.label, color: custom.color, icon: custom.icon };
 
   return { label: 'Outros', color: '240 5% 55%' };
+}
+
+/** true = a categoria (padrão ou personalizada) está arquivada — não deve
+ *  aparecer nos seletores de novo lançamento, mas segue resolvendo pra quem
+ *  já tem lançamentos nela (histórico preservado). */
+export function isCategoryArchived(key: string): boolean {
+  const override = findCategoryOverride(key);
+  if (override?.archived) return true;
+  const custom = findCustomCategory(key);
+  return custom?.archived === true;
 }
