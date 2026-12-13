@@ -18,11 +18,16 @@ import {
   type ExtractFilters, type ExtractItem,
 } from '@/features/reports/extract';
 import { daysInMonth } from '@/features/reports/format';
+import ExportCsvButton from '@/features/reports/ExportCsvButton';
+import type { CreditCard, Expense } from '@/lib/types';
 
 interface Props {
   month: string;
   setMonth: (m: string) => void;
   items: ExtractItem[];
+  /** Para o botão Exportar CSV (todos os meses, não só o mês exibido). */
+  expenses: Expense[];
+  cards: CreditCard[];
 }
 
 const SOURCE_BADGE: Record<ExtractItem['source'], string> = {
@@ -38,7 +43,7 @@ function fmtDate(iso: string) {
   return `${d}/${m}`;
 }
 
-export default function ExtractTab({ month, setMonth, items }: Props) {
+export default function ExtractTab({ month, setMonth, items, expenses, cards }: Props) {
   const [filters, setFilters] = useState<ExtractFilters>(EMPTY_EXTRACT_FILTERS);
   const [filterOpen, setFilterOpen] = useState(false);
 
@@ -113,6 +118,8 @@ export default function ExtractTab({ month, setMonth, items }: Props) {
             </span>
           )}
         </button>
+
+        <ExportCsvButton expenses={expenses} cards={cards} />
 
         <button
           type="button"
