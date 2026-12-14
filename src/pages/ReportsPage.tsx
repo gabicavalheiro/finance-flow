@@ -176,7 +176,7 @@ export default function ReportsPage() {
           )}
 
           {tab === 'extrato' && (
-            <ExtractTab key="extrato" month={month} setMonth={setMonth} items={extractItems} />
+            <ExtractTab key="extrato" month={month} setMonth={setMonth} items={extractItems} expenses={expenses} cards={cards} />
           )}
 
         </AnimatePresence>
